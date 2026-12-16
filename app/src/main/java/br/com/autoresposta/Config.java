@@ -32,7 +32,51 @@ public class Config {
         }
     }
 
+    public static class Department {
+        public String name;
+        public String reply;   // pode usar {nome} e {setor}
+        public String aliases; // outras palavras que escolhem este setor, separadas por vírgula
+
+        public Department(String name, String reply, String aliases) {
+            this.name = name;
+            this.reply = reply;
+            this.aliases = aliases == null ? "" : aliases;
+        }
+    }
+
+    /** Estado da conversa de cada contato no menu de atendimento. */
+    public static class FlowState {
+        public static final int NONE = 0;      // ainda não recebeu o menu
+        public static final int MENU = 1;      // menu enviado, aguardando o número
+        public static final int DONE = 2;      // já escolheu o setor
+
+        public int stage = NONE;
+        public long at = 0;       // última mensagem recebida desse contato
+        public int invalid = 0;   // respostas fora das opções seguidas
+        public long courtesyAt = 0; // última resposta de cortesia (bom dia / obrigado)
+
+        public FlowState copy() {
+            FlowState f = new FlowState();
+            f.stage = stage;
+            f.at = at;
+            f.invalid = invalid;
+            f.courtesyAt = courtesyAt;
+            return f;
+        }
+    }
+
     public boolean enabled = false;
+
+    // ---------- Menu de atendimento ----------
+    public boolean menuEnabled = true;
+    public String menuHeader = "{saudacao}, {nome}! Como posso te ajudar? Escolha o departamento:";
+
+    // ---------- Cumprimentos e agradecimentos ----------
+    public boolean courtesyEnabled = true;
+    public String greetingReply = "{saudacao}, {nome}! 😊 Em que posso ajudar?";
+    public String thanksReply = "Nós que agradecemos, {nome}! Precisando, é só chamar. 😊";
+    public List<Department> departments = new ArrayList<>();
+    public int menuRestartHours = 24; // 0 = nunca recomeça sozinho
 
     public boolean defaultEnabled = true;
     public String defaultMessage = "Olá, {nome}! Recebi sua mensagem e responderei assim que possível.";
@@ -68,6 +112,36 @@ public class Config {
         cfg.contactList = sp.getString("contactList", cfg.contactList);
         cfg.cooldownMinutes = sp.getInt("cooldownMinutes", cfg.cooldownMinutes);
 
+        cfg.courtesyEnabled = sp.getBoolean("courtesyEnabled", cfg.courtesyEnabled);
+        cfg.greetingReply = sp.getString("greetingReply", cfg.greetingReply);
+        cfg.thanksReply = sp.getString("thanksReply", cfg.thanksReply);
+        cfg.menuEnabled = sp.getBoolean("menuEnabled", cfg.menuEnabled);
+        cfg.menuHeader = sp.getString("menuHeader", cfg.menuHeader);
+        cfg.menuRestartHours = sp.getInt("menuRestartHours", cfg.menuRestartHours);
+        String deps = sp.getString("departments", null);
+        if (deps == null) {
+            String[][] defs = {
+                    {"Emissão", "emitir, apólice, proposta, endosso"},
+                    {"Conciliação", "comissão, comissões, extrato"},
+                    {"Cobrança", "boleto, parcela, pagamento, pagar"},
+                    {"Sinistros", "acidente, batida, roubo, furto, guincho, assistência"},
+                    {"Administrativo", "adm, administração"}};
+            for (String[] d : defs) {
+                cfg.departments.add(new Department(d[0],
+                        "Certo, {nome}! Para falar com o setor de {setor}, chame pelo WhatsApp: "
+                                + "(11) 9XXXX-XXXX (troque pelo número do setor).", d[1]));
+            }
+        } else {
+            try {
+                JSONArray arr = new JSONArray(deps);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    cfg.departments.add(new Department(o.optString("n"), o.optString("r"), o.optString("a")));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         String json = sp.getString("rules", null);
         if (json == null) {
             cfg.rules.add(new Rule("preço, valor, quanto custa",
@@ -98,7 +172,25 @@ public class Config {
             }
         } catch (Exception ignored) {
         }
+        JSONArray deps = new JSONArray();
+        try {
+            for (Department d : departments) {
+                JSONObject o = new JSONObject();
+                o.put("n", d.name);
+                o.put("r", d.reply);
+                o.put("a", d.aliases);
+                deps.put(o);
+            }
+        } catch (Exception ignored) {
+        }
         c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putBoolean("courtesyEnabled", courtesyEnabled)
+                .putString("greetingReply", greetingReply)
+                .putString("thanksReply", thanksReply)
+                .putBoolean("menuEnabled", menuEnabled)
+                .putString("menuHeader", menuHeader)
+                .putInt("menuRestartHours", menuRestartHours)
+                .putString("departments", deps.toString())
                 .putBoolean("enabled", enabled)
                 .putBoolean("defaultEnabled", defaultEnabled)
                 .putString("defaultMessage", defaultMessage)
@@ -125,6 +217,35 @@ public class Config {
     public static void setLastReply(Context c, String sender, long when) {
         c.getSharedPreferences("cooldown", Context.MODE_PRIVATE).edit()
                 .putLong(ReplyEngine.normalize(sender), when).apply();
+    }
+
+    // ---------- Estado de cada conversa no menu ----------
+
+    public static FlowState getFlow(Context c, String key) {
+        FlowState f = new FlowState();
+        String v = c.getSharedPreferences("flow", Context.MODE_PRIVATE)
+                .getString(ReplyEngine.normalize(key), null);
+        if (v == null) return f;
+        try {
+            String[] p = v.split("\\|");
+            f.stage = Integer.parseInt(p[0]);
+            f.at = Long.parseLong(p[1]);
+            f.invalid = Integer.parseInt(p[2]);
+            if (p.length > 3) f.courtesyAt = Long.parseLong(p[3]);
+        } catch (Exception ignored) {
+        }
+        return f;
+    }
+
+    public static void setFlow(Context c, String key, FlowState f) {
+        c.getSharedPreferences("flow", Context.MODE_PRIVATE).edit()
+                .putString(ReplyEngine.normalize(key), f.stage + "|" + f.at + "|" + f.invalid + "|" + f.courtesyAt)
+                .apply();
+    }
+
+    public static void clearFlow(Context c, String key) {
+        c.getSharedPreferences("flow", Context.MODE_PRIVATE).edit()
+                .remove(ReplyEngine.normalize(key)).apply();
     }
 
     // ---------- Histórico ----------

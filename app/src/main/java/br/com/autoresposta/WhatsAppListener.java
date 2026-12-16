@@ -89,7 +89,9 @@ public class WhatsAppListener extends NotificationListenerService {
 
         Calendar now = Calendar.getInstance();
         long lastReplyAt = Config.getLastReply(this, contact);
-        ReplyEngine.Decision d = ReplyEngine.decide(cfg, contact, text, isGroup, now, lastReplyAt);
+        Config.FlowState flow = Config.getFlow(this, contact);
+        ReplyEngine.Decision d = ReplyEngine.decide(cfg, contact, text, isGroup, now, lastReplyAt, flow);
+        if (d.newState != null) Config.setFlow(this, contact, d.newState);
         if (d.reply == null) return;
 
         final String reply = d.reply;
@@ -182,6 +184,15 @@ public class WhatsAppListener extends NotificationListenerService {
     private static boolean isOneOfOurReplies(Config cfg, String text) {
         String t = ReplyEngine.normalize(text);
         if (matchesTemplate(cfg.defaultMessage, t)) return true;
+        if (matchesTemplate(cfg.greetingReply, t)) return true;
+        if (matchesTemplate(cfg.thanksReply, t)) return true;
+        if (!cfg.departments.isEmpty()) {
+            if (matchesTemplate(ReplyEngine.menuMessage(cfg, "{nome}", "{saudacao}"), t)) return true;
+            if (matchesTemplate(ReplyEngine.invalidMessage(cfg), t)) return true;
+            for (Config.Department d : cfg.departments) {
+                if (matchesTemplate(ReplyEngine.departmentMessage(d, "{nome}"), t)) return true;
+            }
+        }
         for (Config.Rule r : cfg.rules) {
             if (matchesTemplate(r.reply, t)) return true;
         }
@@ -191,7 +202,7 @@ public class WhatsAppListener extends NotificationListenerService {
     static boolean matchesTemplate(String template, String text) {
         if (template == null || template.trim().isEmpty() || text == null) return false;
         // Compara sem espaços e pontuação, com {nome} valendo qualquer nome (ou nenhum)
-        String[] parts = ReplyEngine.normalize(template).split("\\{nome\\}", -1);
+        String[] parts = ReplyEngine.normalize(template).split("\\{(nome|saudacao)\\}", -1);
         StringBuilder rx = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) rx.append(".*");

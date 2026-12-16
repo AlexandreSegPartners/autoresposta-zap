@@ -15,11 +15,18 @@ public final class ReplyEngine {
         public final String reply;   // null = não responder
         public final String reason;
         public final boolean isDefault;
+        /** Novo estado da conversa no menu (null = não mudou). */
+        public final Config.FlowState newState;
 
         Decision(String reply, String reason, boolean isDefault) {
+            this(reply, reason, isDefault, null);
+        }
+
+        Decision(String reply, String reason, boolean isDefault, Config.FlowState newState) {
             this.reply = reply;
             this.reason = reason;
             this.isDefault = isDefault;
+            this.newState = newState;
         }
     }
 
@@ -27,17 +34,38 @@ public final class ReplyEngine {
         return new Decision(null, reason, false);
     }
 
+    public static final int MAX_INVALID = 3;
+    public static final String INVALID_PREFIX = "Não entendi. Responda com o número ou o nome do setor:";
+
     /**
      * @param lastReplyAt momento (ms) da última mensagem padrão enviada a este contato, ou 0
+     * @param flow        estado do contato no menu de atendimento
      */
     public static Decision decide(Config c, String sender, String text, boolean isGroup,
-                                  Calendar now, long lastReplyAt) {
+                                  Calendar now, long lastReplyAt, Config.FlowState flow) {
         if (isGroup && c.ignoreGroups) return no("Mensagem de grupo (grupos estão sendo ignorados)");
         if (!contactAllowed(c, sender)) return no("Contato barrado pelo filtro de contatos");
         if (c.scheduleEnabled && !scheduleAllows(c, now)) {
             return no(c.scheduleMode == Config.SCHEDULE_OUTSIDE
                     ? "Dentro do horário de funcionamento (só responde fora dele)"
                     : "Fora do horário de funcionamento (só responde dentro dele)");
+        }
+
+        String saud = greetingOf(text);
+        if (saud == null) saud = greetingByTime(now);
+
+        if (c.menuEnabled && !c.departments.isEmpty()) {
+            return decideMenu(c, sender, text, now.getTimeInMillis(), flow, saud);
+        }
+
+        // Agradecimento (com o menu desligado)
+        if (c.courtesyEnabled && isThanks(text)) {
+            Config.FlowState st = flow == null ? new Config.FlowState() : flow.copy();
+            if (now.getTimeInMillis() - st.courtesyAt < COURTESY_GAP_MS) {
+                return no("Agradecimento já respondido há pouco");
+            }
+            st.courtesyAt = now.getTimeInMillis();
+            return new Decision(fill(c.thanksReply, sender, saud), "Agradecimento", false, st);
         }
 
         // 1) Palavras-chave sempre respondem
@@ -59,6 +87,230 @@ public final class ReplyEngine {
             }
         }
         return new Decision(fill(c.defaultMessage, sender), "Mensagem padrão", true);
+    }
+
+    // ---------- Menu de atendimento ----------
+
+    private static Decision decideMenu(Config c, String sender, String text, long nowMs,
+                                       Config.FlowState old, String saud) {
+        Config.FlowState st = old == null ? new Config.FlowState() : old.copy();
+        if (st.stage != Config.FlowState.NONE && c.menuRestartHours > 0
+                && nowMs - st.at > c.menuRestartHours * 3_600_000L) {
+            st.stage = Config.FlowState.NONE; // muito tempo sem conversa: recomeça
+        }
+        st.at = nowMs;
+
+        boolean thanks = c.courtesyEnabled && isThanks(text);
+        boolean greetingOnly = isOnlyGreeting(text);
+
+        if (st.stage == Config.FlowState.NONE) {
+            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+            st.stage = Config.FlowState.MENU;
+            st.invalid = 0;
+            return new Decision(menuMessage(c, sender, saud), "Menu de atendimento", false, st);
+        }
+
+        if (st.stage == Config.FlowState.MENU) {
+            int idx = matchDepartment(c, text);
+            if (idx >= 0) {
+                Config.Department d = c.departments.get(idx);
+                st.stage = Config.FlowState.DONE;
+                st.invalid = 0;
+                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+            }
+            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+            if (greetingOnly) {
+                return new Decision(null, "Só um cumprimento logo após o menu: aguardando a escolha", false, st);
+            }
+            st.invalid++;
+            if (st.invalid >= MAX_INVALID) {
+                st.stage = Config.FlowState.DONE; // desiste de insistir para não virar spam
+                return new Decision(null, "Resposta fora das opções (" + MAX_INVALID
+                        + "ª vez): o app parou de repetir o menu", false, st);
+            }
+            return new Decision(invalidMessage(c), "Opção inválida: menu repetido", false, st);
+        }
+
+        // Já escolheu o setor: só palavras-chave
+        for (Config.Rule r : c.rules) {
+            if (matches(r.keywords, text)) {
+                return new Decision(fill(r.reply, sender), "Palavra-chave: " + r.keywords.trim(), false, st);
+            }
+        }
+        if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+        if (c.courtesyEnabled && greetingOnly) {
+            return courtesy(c.greetingReply, "Cumprimento", sender, saud, nowMs, st);
+        }
+        return new Decision(null, "Cliente já escolheu o setor; nenhuma palavra-chave encontrada", false, st);
+    }
+
+    // ---------- Cumprimentos e agradecimentos ----------
+
+    public static final long COURTESY_GAP_MS = 10 * 60_000L;
+
+    private static Decision courtesy(String template, String reason, String sender, String saud,
+                                     long nowMs, Config.FlowState st) {
+        if (nowMs - st.courtesyAt < COURTESY_GAP_MS) {
+            return new Decision(null, reason + " já respondido há pouco", false, st);
+        }
+        st.courtesyAt = nowMs;
+        return new Decision(fill(template, sender, saud), reason, false, st);
+    }
+
+    /** "Bom dia" / "Boa tarde" / "Boa noite" se o cliente usou um desses, senão null. */
+    public static String greetingOf(String text) {
+        String t = " " + normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ") + " ";
+        if (t.contains(" bom dia ")) return "Bom dia";
+        if (t.contains(" boa tarde ")) return "Boa tarde";
+        if (t.contains(" boa noite ")) return "Boa noite";
+        return null;
+    }
+
+    public static String greetingByTime(Calendar now) {
+        int h = now.get(Calendar.HOUR_OF_DAY);
+        if (h >= 5 && h < 12) return "Bom dia";
+        if (h >= 12 && h < 18) return "Boa tarde";
+        return "Boa noite";
+    }
+
+    private static final java.util.Set<String> GREETING_FILLERS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "bom", "boa", "dia", "tarde", "noite", "ola", "oi", "oie", "opa", "eai", "e", "ai", "tudo", "bem",
+            "td", "bom", "blz", "beleza", "como", "vai", "voce", "vc", "pessoal", "a", "todos", "amigo", "amiga",
+            "querida", "querido", "prezado", "prezada", "prezados", "hello", "hi"));
+
+    /** Mensagem que é só um cumprimento ("bom dia", "oi, boa tarde! tudo bem?"). */
+    public static boolean isOnlyGreeting(String text) {
+        String t = normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return false;
+        for (String w : t.split(" ")) {
+            if (!GREETING_FILLERS.contains(w)) return false;
+        }
+        return true;
+    }
+
+    /** Agradecimento curto ("obrigado", "muito obrigada!", "valeu", "obg"). */
+    public static boolean isThanks(String text) {
+        String t = normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return false;
+        String[] words = t.split(" ");
+        if (words.length > 8) return false;
+        for (String w : words) {
+            if (w.startsWith("obrigad") || w.startsWith("brigad") || w.startsWith("agradec")
+                    || w.equals("obg") || w.equals("obgd") || w.equals("obgda") || w.equals("valeu")
+                    || w.equals("vlw") || w.equals("grato") || w.equals("grata")
+                    || w.equals("thanks") || w.equals("thank")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Descobre o setor escolhido pelo cliente: aceita o número ("4", "4 - sinistros"),
+     * o nome ou uma palavra alternativa, sem acento, no singular/plural, abreviado
+     * ("adm") ou com pequenos erros de digitação ("sinsitro"). Retorna -1 se não der para saber.
+     */
+    public static int matchDepartment(Config c, String text) {
+        if (text == null) return -1;
+        String raw = text.trim();
+        java.util.regex.Matcher num = Pattern.compile("^(\\d{1,2})(\\D.*)?$", Pattern.DOTALL).matcher(raw);
+        if (num.matches()) {
+            int n = Integer.parseInt(num.group(1));
+            return (n >= 1 && n <= c.departments.size()) ? n - 1 : -1;
+        }
+
+        String t = normalize(text).replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return -1;
+        String[] words = t.split(" ");
+
+        int best = -1, bestScore = 0;
+        boolean tie = false;
+        for (int i = 0; i < c.departments.size(); i++) {
+            Config.Department d = c.departments.get(i);
+            int score = 0;
+            for (String term : (d.name + "," + d.aliases).split(",")) {
+                score = Math.max(score, termScore(normalize(term).replaceAll("[^\\p{L}\\p{N} ]", " ").trim(), t, words));
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = i;
+                tie = false;
+            } else if (score > 0 && score == bestScore) {
+                tie = true;
+            }
+        }
+        return (best >= 0 && !tie) ? best : -1;
+    }
+
+    /** 4 = igual, 3 = contém a palavra, 2 = abreviação, 1 = parecido (erro de digitação), 0 = não. */
+    private static int termScore(String term, String t, String[] words) {
+        if (term.isEmpty()) return 0;
+        if (singular(t).equals(singular(term))) return 4;
+        if ((" " + t + " ").contains(" " + term + " ")) return 3;
+        String[] tw = term.split(" ");
+        if (tw.length == 1) {
+            String ts = singular(term);
+            for (String w : words) {
+                if (singular(w).equals(ts)) return 3;
+            }
+            if (words.length <= 2) {
+                for (String w : words) {
+                    if (w.length() >= 3 && term.startsWith(w)) return 2;
+                }
+            }
+            for (String w : words) {
+                if (w.length() >= 4 && ts.length() >= 4) {
+                    int max = ts.length() <= 6 ? 1 : 2;
+                    if (levenshtein(singular(w), ts) <= max) return 1;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static String singular(String s) {
+        if (s.endsWith("oes")) return s.substring(0, s.length() - 3) + "ao";
+        if (s.length() > 3 && s.endsWith("s")) return s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    private static int levenshtein(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] tmp = prev;
+            prev = cur;
+            cur = tmp;
+        }
+        return prev[b.length()];
+    }
+
+    public static String optionsList(Config c) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < c.departments.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(i + 1).append(" - ").append(c.departments.get(i).name);
+        }
+        return sb.toString();
+    }
+
+    public static String menuMessage(Config c, String sender, String saud) {
+        return fill(c.menuHeader, sender, saud) + "\n\n" + optionsList(c)
+                + "\n\nResponda com o número ou o nome do setor.";
+    }
+
+    public static String invalidMessage(Config c) {
+        return INVALID_PREFIX + "\n\n" + optionsList(c);
+    }
+
+    public static String departmentMessage(Config.Department d, String sender) {
+        return fill(d.reply.replace("{setor}", d.name), sender);
     }
 
     // ---------- Horário ----------
@@ -131,6 +383,13 @@ public final class ReplyEngine {
     }
 
     static String fill(String reply, String sender) {
+        return fill(reply, sender, greetingByTime(Calendar.getInstance()));
+    }
+
+    static String fill(String reply, String sender, String saud) {
+        if (reply == null) return "";
+        reply = reply.replace("{saudacao}", saud).replace("{saudação}", saud)
+                .replace("{Saudacao}", saud).replace("{Saudação}", saud);
         String first = sender == null ? "" : sender.trim();
         if (first.startsWith("+") || first.matches("^[\\d ()-]+$")) {
             first = ""; // contato não salvo: não usa o número como nome

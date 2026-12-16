@@ -45,6 +45,13 @@ public class MainActivity extends Activity {
     private Button accessButton;
     private Switch enabledSwitch;
 
+    private CheckBox menuCheck;
+    private EditText menuHeader, menuRestart;
+    private LinearLayout deptBox;
+
+    private CheckBox courtesyCheck;
+    private EditText greetingEdit, thanksEdit;
+
     private CheckBox defaultCheck;
     private EditText defaultMsg;
 
@@ -74,6 +81,8 @@ public class MainActivity extends Activity {
         root.setPadding(dp(16), dp(12), dp(16), dp(32));
 
         buildStatus(root);
+        buildMenu(root);
+        buildCourtesy(root);
         buildDefault(root);
         buildRules(root);
         buildSchedule(root);
@@ -146,9 +155,152 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private void buildMenu(LinearLayout root) {
+        LinearLayout card = card(root, "Menu de atendimento");
+        card.addView(hint("Na primeira mensagem, o cliente recebe o menu numerado. Ao responder com o número "
+                + "ou o nome do setor (aceita sem acento, plural, abreviação e pequenos erros de digitação), "
+                + "recebe a mensagem do setor. Se responder outra coisa, o menu é repetido (até "
+                + ReplyEngine.MAX_INVALID + " vezes). Com o menu ligado, a mensagem padrão não é usada."));
+        menuCheck = check("Usar menu de atendimento", cfg.menuEnabled);
+        card.addView(menuCheck);
+
+        card.addView(hint("Mensagem de abertura. Use {nome} e {saudacao} (vira Bom dia, Boa tarde ou Boa noite, "
+                + "igual ao cliente ou conforme o horário):"));
+        menuHeader = edit(cfg.menuHeader, true);
+        card.addView(menuHeader);
+
+        card.addView(hint("Departamentos (o número é a ordem da lista). Toque para editar. "
+                + "Na resposta, use {nome} e {setor}."));
+        deptBox = new LinearLayout(this);
+        deptBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(deptBox);
+        card.addView(button("+ Adicionar departamento", v -> editDept(-1)));
+        refreshDepts();
+
+        card.addView(hint("Recomeçar o atendimento (mandar o menu de novo) depois de quantas horas sem conversa? "
+                + "0 = nunca"));
+        menuRestart = edit(String.valueOf(cfg.menuRestartHours), false);
+        menuRestart.setInputType(InputType.TYPE_CLASS_NUMBER);
+        card.addView(menuRestart);
+    }
+
+    private void refreshDepts() {
+        deptBox.removeAllViews();
+        if (cfg.departments.isEmpty()) {
+            deptBox.addView(hint("Nenhum departamento cadastrado."));
+        }
+        for (int i = 0; i < cfg.departments.size(); i++) {
+            final int idx = i;
+            Config.Department d = cfg.departments.get(i);
+            LinearLayout item = listItem();
+            TextView k = new TextView(this);
+            k.setText((i + 1) + " - " + d.name);
+            k.setTypeface(Typeface.DEFAULT_BOLD);
+            k.setTextSize(15);
+            k.setTextColor(MARINHO);
+            item.addView(k);
+            if (d.aliases != null && !d.aliases.trim().isEmpty()) {
+                TextView al = new TextView(this);
+                al.setText("também: " + d.aliases);
+                al.setTextSize(13);
+                al.setTextColor(TEXTO_APOIO);
+                item.addView(al);
+            }
+            TextView rep = new TextView(this);
+            rep.setText("↳ " + d.reply);
+            rep.setTextSize(14);
+            item.addView(rep);
+            item.setOnClickListener(v -> editDept(idx));
+            deptBox.addView(item);
+        }
+    }
+
+    private void editDept(int index) {
+        boolean isNew = index < 0;
+        Config.Department d = isNew ? new Config.Department("", "", "") : cfg.departments.get(index);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText name = edit(d.name, false);
+        name.setHint("Nome do departamento (ex.: Sinistros)");
+        EditText rep = edit(d.reply, true);
+        rep.setHint("Resposta com o contato do setor (pode usar {nome} e {setor})");
+        EditText alt = edit(d.aliases, false);
+        alt.setHint("Outras palavras que escolhem o setor (opcional, separe por vírgula)");
+        alt.setInputType(InputType.TYPE_CLASS_TEXT);
+        box.addView(name);
+        box.addView(alt);
+        box.addView(rep);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(isNew ? "Novo departamento" : "Editar departamento")
+                .setView(box)
+                .setPositiveButton("Salvar", (dlg, w) -> {
+                    String n = name.getText().toString().trim();
+                    String r = rep.getText().toString().trim();
+                    if (n.isEmpty() || r.isEmpty()) {
+                        Toast.makeText(this, "Preencha o nome e a resposta.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String a = alt.getText().toString().trim();
+                    if (isNew) {
+                        cfg.departments.add(new Config.Department(n, r, a));
+                    } else {
+                        d.name = n;
+                        d.reply = r;
+                        d.aliases = a;
+                    }
+                    readForm();
+                    cfg.save(this);
+                    refreshDepts();
+                })
+                .setNegativeButton("Cancelar", null);
+        if (!isNew) {
+            b.setNeutralButton("Excluir", (dlg, w) -> {
+                cfg.departments.remove(index);
+                readForm();
+                cfg.save(this);
+                refreshDepts();
+            });
+        }
+        b.show();
+    }
+
+    private LinearLayout listItem() {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setPadding(dp(10), dp(8), dp(10), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(AZUL_CLARO);
+        bg.setCornerRadius(dp(8));
+        item.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        item.setLayoutParams(lp);
+        return item;
+    }
+
+    private void buildCourtesy(LinearLayout root) {
+        LinearLayout card = card(root, "Cumprimentos e agradecimentos");
+        card.addView(hint("Responde a \"bom dia\", \"boa tarde\", \"boa noite\" e a \"obrigado\", \"valeu\", "
+                + "\"obg\" etc. A mesma cortesia não é repetida para o contato em menos de 10 minutos."));
+        courtesyCheck = check("Responder cumprimentos e agradecimentos", cfg.courtesyEnabled);
+        card.addView(courtesyCheck);
+        card.addView(hint("Resposta ao cumprimento (depois que o cliente já escolheu o setor). "
+                + "Use {nome} e {saudacao}:"));
+        greetingEdit = edit(cfg.greetingReply, true);
+        card.addView(greetingEdit);
+        card.addView(hint("Resposta ao agradecimento:"));
+        thanksEdit = edit(cfg.thanksReply, true);
+        card.addView(thanksEdit);
+    }
+
     private void buildDefault(LinearLayout root) {
         LinearLayout card = card(root, "Mensagem padrão");
-        card.addView(hint("Enviada quando nenhuma palavra-chave combinar. Use {nome} para o primeiro nome do contato."));
+        card.addView(hint("Usada só com o menu de atendimento desligado. Enviada quando nenhuma palavra-chave "
+                + "combinar. Use {nome} para o primeiro nome do contato."));
         defaultCheck = check("Enviar mensagem padrão", cfg.defaultEnabled);
         card.addView(defaultCheck);
         defaultMsg = edit(cfg.defaultMessage, true);
@@ -237,7 +389,8 @@ public class MainActivity extends Activity {
 
     private void buildTest(LinearLayout root) {
         LinearLayout card = card(root, "Testar sem o WhatsApp");
-        card.addView(hint("Simule uma mensagem para ver o que o app responderia agora."));
+        card.addView(hint("Simule uma conversa: envie uma mensagem, veja a resposta e depois envie a próxima "
+                + "(ex.: o número do setor). Não afeta as conversas reais."));
         testName = edit("", false);
         testName.setHint("Nome do contato");
         card.addView(testName);
@@ -247,7 +400,15 @@ public class MainActivity extends Activity {
         testResult = new TextView(this);
         testResult.setPadding(0, dp(8), 0, 0);
         testResult.setTextSize(15);
-        card.addView(button("Testar", v -> runTest()));
+        LinearLayout r = row();
+        r.addView(button("Enviar teste", v -> runTest()));
+        r.addView(button("Recomeçar conversa", v -> {
+            String n = testName.getText().toString().trim();
+            Config.clearFlow(this, "teste:" + n);
+            Config.setLastReply(this, "teste:" + n, 0);
+            testResult.setText("Conversa de teste recomeçada.");
+        }));
+        card.addView(r);
         card.addView(testResult);
     }
 
@@ -386,8 +547,13 @@ public class MainActivity extends Activity {
             testResult.setText("Preencha o nome e a mensagem.");
             return;
         }
-        long last = Config.getLastReply(this, name);
-        ReplyEngine.Decision d = ReplyEngine.decide(cfg, name, msg, false, Calendar.getInstance(), last);
+        String key = "teste:" + name;
+        long last = Config.getLastReply(this, key);
+        Config.FlowState flow = Config.getFlow(this, key);
+        ReplyEngine.Decision d = ReplyEngine.decide(cfg, name, msg, false, Calendar.getInstance(), last, flow);
+        if (d.newState != null) Config.setFlow(this, key, d.newState);
+        if (d.reply != null && d.isDefault) Config.setLastReply(this, key, System.currentTimeMillis());
+        testMsg.setText("");
         StringBuilder sb = new StringBuilder();
         if (d.reply == null) {
             sb.append("❌ Não responderia.\nMotivo: ").append(d.reason);
@@ -401,6 +567,16 @@ public class MainActivity extends Activity {
     private void readForm() {
         if (enabledSwitch == null) return;
         cfg.enabled = enabledSwitch.isChecked();
+        cfg.menuEnabled = menuCheck.isChecked();
+        cfg.courtesyEnabled = courtesyCheck.isChecked();
+        cfg.greetingReply = greetingEdit.getText().toString();
+        cfg.thanksReply = thanksEdit.getText().toString();
+        cfg.menuHeader = menuHeader.getText().toString();
+        try {
+            cfg.menuRestartHours = Math.max(0, Integer.parseInt(menuRestart.getText().toString().trim()));
+        } catch (NumberFormatException e) {
+            cfg.menuRestartHours = 0;
+        }
         cfg.defaultEnabled = defaultCheck.isChecked();
         cfg.defaultMessage = defaultMsg.getText().toString();
         cfg.scheduleEnabled = scheduleCheck.isChecked();
