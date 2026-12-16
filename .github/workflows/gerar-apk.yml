@@ -19,10 +19,16 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Compilar APK
-        run: gradle assembleDebug --no-daemon
+      - name: Preparar chave de assinatura
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.jks
+
+      - name: Compilar APK assinado
+        run: gradle assembleRelease --no-daemon
+        env:
+          KEYSTORE_FILE: release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
 
       - uses: actions/upload-artifact@v4
         with:
           name: AutoRespostaZap-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
