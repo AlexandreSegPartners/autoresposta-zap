@@ -53,6 +53,7 @@ public class WhatsAppListener extends NotificationListenerService {
 
         Bundle ex = n.extras;
         String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+        String selfName = str(ex.getCharSequence("android.selfDisplayName"));
         String text = str(ex.getCharSequence(Notification.EXTRA_TEXT));
         CharSequence convTitle = ex.getCharSequence("android.conversationTitle");
         boolean isGroup = ex.getBoolean("android.isGroupConversation", false)
@@ -70,12 +71,15 @@ public class WhatsAppListener extends NotificationListenerService {
                 // Mensagem enviada por você mesmo (ex.: nossa própria resposta automática)
                 if (last.getParcelable("sender_person") == null) return;
             }
+            if (sender != null && isSelf(sender.toString(), selfName)) return;
         }
 
         String contact = isGroup && convTitle != null ? convTitle.toString() : cleanTitle(title);
         if (contact.isEmpty() || text.isEmpty()) return;
         if (looksLikeSummary(text)) return;
-        if (isOneOfOurReplies(cfg, text, contact)) return;
+        if (isSelf(contact, selfName)) return;
+        if (wasSentRecently(text)) return;
+        if (isOneOfOurReplies(cfg, text)) return;
 
         // Evita responder de novo quando o WhatsApp atualiza a mesma notificação
         String key = ReplyEngine.normalize(contact);
@@ -94,6 +98,7 @@ public class WhatsAppListener extends NotificationListenerService {
         final String reason = d.reason;
         final boolean isDefault = d.isDefault;
         handler.postDelayed(() -> {
+            rememberSent(reply);
             if (send(action, reply)) {
                 if (isDefault) Config.setLastReply(this, who, System.currentTimeMillis());
                 Config.addLog(this, who + ": “" + shorten(received) + "” → " + reason);
@@ -150,13 +155,53 @@ public class WhatsAppListener extends NotificationListenerService {
                 || t.matches("^\\d+ messages from \\d+ chats.*");
     }
 
-    private static boolean isOneOfOurReplies(Config cfg, String text, String contact) {
+    // ---------- Travas contra responder às próprias respostas ----------
+
+    private static final long RECENT_MS = 10 * 60_000L;
+    private final Map<String, Long> recentSent = new HashMap<>();
+
+    private synchronized void rememberSent(String reply) {
+        long now = System.currentTimeMillis();
+        recentSent.entrySet().removeIf(e -> now - e.getValue() > RECENT_MS);
+        recentSent.put(ReplyEngine.normalize(reply), now);
+    }
+
+    private synchronized boolean wasSentRecently(String text) {
+        Long when = recentSent.get(ReplyEngine.normalize(text));
+        return when != null && System.currentTimeMillis() - when < RECENT_MS;
+    }
+
+    private static boolean isSelf(String name, String selfName) {
+        String n = ReplyEngine.normalize(name);
+        if (n.isEmpty()) return false;
+        if (n.equals("voce") || n.equals("you") || n.equals("tu") || n.equals("usted")) return true;
+        return !selfName.isEmpty() && n.equals(ReplyEngine.normalize(selfName));
+    }
+
+    /** Reconhece qualquer resposta do app, seja qual for o nome colocado no lugar de {nome}. */
+    private static boolean isOneOfOurReplies(Config cfg, String text) {
         String t = ReplyEngine.normalize(text);
-        if (t.equals(ReplyEngine.normalize(ReplyEngine.fill(cfg.defaultMessage, contact)))) return true;
+        if (matchesTemplate(cfg.defaultMessage, t)) return true;
         for (Config.Rule r : cfg.rules) {
-            if (t.equals(ReplyEngine.normalize(ReplyEngine.fill(r.reply, contact)))) return true;
+            if (matchesTemplate(r.reply, t)) return true;
         }
         return false;
+    }
+
+    static boolean matchesTemplate(String template, String text) {
+        if (template == null || template.trim().isEmpty() || text == null) return false;
+        // Compara sem espaços e pontuação, com {nome} valendo qualquer nome (ou nenhum)
+        String[] parts = ReplyEngine.normalize(template).split("\\{nome\\}", -1);
+        StringBuilder rx = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) rx.append(".*");
+            rx.append(java.util.regex.Pattern.quote(strip(parts[i])));
+        }
+        return strip(ReplyEngine.normalize(text)).matches(rx.toString());
+    }
+
+    private static String strip(String s) {
+        return s.replaceAll("[\\s\\p{Punct}]", "");
     }
 
     private static String str(CharSequence cs) {
