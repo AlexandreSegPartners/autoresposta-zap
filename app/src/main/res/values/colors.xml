@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paleta Grupo SegPartners (tirada do logotipo do site segpartners.com.br) -->
+<resources>
+    <color name="sp_marinho">#2E3F6B</color>      <!-- azul-marinho do logo: barra superior e títulos -->
+    <color name="sp_marinho_escuro">#0B2058</color> <!-- azul-escuro: barra de status -->
+    <color name="sp_azul">#2F6CAB</color>         <!-- azul do triângulo: botões, chaves e marcações -->
+    <color name="sp_prata">#A7A9AC</color>        <!-- prata do logo: textos de apoio e bordas -->
+    <color name="sp_fundo">#F3F5F9</color>        <!-- fundo das telas -->
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema.SegPartners" parent="@android:style/Theme.Material.Light.DarkActionBar">
+        <item name="android:colorPrimary">@color/sp_marinho</item>
+        <item name="android:colorPrimaryDark">@color/sp_marinho_escuro</item>
+        <item name="android:colorAccent">@color/sp_azul</item>
+        <item name="android:windowBackground">@color/sp_fundo</item>
+        <item name="android:colorButtonNormal">@color/sp_azul</item>
+    </style>
+</resources>

@@ -1,0 +1,524 @@
+package br.com.autoresposta;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Calendar;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    // Paleta Grupo SegPartners
+    private static final int MARINHO = Color.parseColor("#2E3F6B");
+    private static final int AZUL = Color.parseColor("#2F6CAB");
+    private static final int AZUL_CLARO = Color.parseColor("#EAF1F9");
+    private static final int PRATA = Color.parseColor("#A7A9AC");
+    private static final int TEXTO_APOIO = Color.parseColor("#5E6677");
+    private static final String[] DAY_NAMES = {"Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"};
+
+    private Config cfg;
+
+    private TextView statusText;
+    private Button accessButton;
+    private Switch enabledSwitch;
+
+    private CheckBox defaultCheck;
+    private EditText defaultMsg;
+
+    private LinearLayout rulesBox;
+
+    private CheckBox scheduleCheck;
+    private RadioButton modeOutside, modeInside;
+    private Button startBtn, endBtn;
+    private final CheckBox[] dayChecks = new CheckBox[7];
+
+    private CheckBox ignoreGroupsCheck;
+    private RadioButton contactsAll, contactsOnly, contactsExcept;
+    private EditText contactList, cooldownEdit;
+
+    private EditText testName, testMsg;
+    private TextView testResult;
+
+    private TextView logText;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        cfg = Config.load(this);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(32));
+
+        buildStatus(root);
+        buildDefault(root);
+        buildRules(root);
+        buildSchedule(root);
+        buildFilters(root);
+        buildTest(root);
+        buildLog(root);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatus();
+        logText.setText(Config.getLog(this));
+        if (hasNotificationAccess()) {
+            try {
+                NotificationListenerService.requestRebind(
+                        new ComponentName(this, WhatsAppListener.class));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        readForm();
+        cfg.save(this);
+    }
+
+    // ================= Seções =================
+
+    private void buildStatus(LinearLayout root) {
+        LinearLayout card = card(root, "Status");
+
+        statusText = new TextView(this);
+        statusText.setTextSize(15);
+        card.addView(statusText);
+
+        accessButton = button("Liberar acesso às notificações", v ->
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        card.addView(accessButton);
+
+        enabledSwitch = new Switch(this);
+        enabledSwitch.setText("Respostas automáticas ligadas");
+        enabledSwitch.setTextSize(17);
+        enabledSwitch.setTypeface(Typeface.DEFAULT_BOLD);
+        enabledSwitch.setPadding(0, dp(12), 0, dp(4));
+        enabledSwitch.setChecked(cfg.enabled);
+        enabledSwitch.setOnCheckedChangeListener((b, on) -> {
+            if (on && !hasNotificationAccess()) {
+                Toast.makeText(this, "Primeiro libere o acesso às notificações.", Toast.LENGTH_LONG).show();
+            }
+            readForm();
+            cfg.save(this);
+            refreshStatus();
+        });
+        card.addView(enabledSwitch);
+
+        card.addView(button("Evitar que o Android feche o app (bateria)", v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Abra Configurações > Bateria e deixe o app sem restrição.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }));
+    }
+
+    private void buildDefault(LinearLayout root) {
+        LinearLayout card = card(root, "Mensagem padrão");
+        card.addView(hint("Enviada quando nenhuma palavra-chave combinar. Use {nome} para o primeiro nome do contato."));
+        defaultCheck = check("Enviar mensagem padrão", cfg.defaultEnabled);
+        card.addView(defaultCheck);
+        defaultMsg = edit(cfg.defaultMessage, true);
+        card.addView(defaultMsg);
+    }
+
+    private void buildRules(LinearLayout root) {
+        LinearLayout card = card(root, "Respostas por palavra-chave");
+        card.addView(hint("Separe várias palavras por vírgula. Maiúsculas e acentos não importam. "
+                + "Palavras-chave sempre respondem, mesmo que o contato já tenha recebido a mensagem padrão."));
+        rulesBox = new LinearLayout(this);
+        rulesBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(rulesBox);
+        card.addView(button("+ Adicionar palavra-chave", v -> editRule(-1)));
+        refreshRules();
+    }
+
+    private void buildSchedule(LinearLayout root) {
+        LinearLayout card = card(root, "Horário de funcionamento");
+        scheduleCheck = check("Usar horário de funcionamento", cfg.scheduleEnabled);
+        card.addView(scheduleCheck);
+
+        RadioGroup mode = new RadioGroup(this);
+        modeOutside = radio("Responder só FORA do horário (ausência)");
+        modeInside = radio("Responder só DENTRO do horário");
+        mode.addView(modeOutside);
+        mode.addView(modeInside);
+        (cfg.scheduleMode == Config.SCHEDULE_INSIDE ? modeInside : modeOutside).setChecked(true);
+        card.addView(mode);
+
+        LinearLayout times = row();
+        startBtn = button("", v -> pickTime(true));
+        endBtn = button("", v -> pickTime(false));
+        times.addView(label("Das "));
+        times.addView(startBtn);
+        times.addView(label("  às "));
+        times.addView(endBtn);
+        card.addView(times);
+        updateTimeButtons();
+
+        LinearLayout days1 = row();
+        LinearLayout days2 = row();
+        for (int i = 0; i < 7; i++) {
+            dayChecks[i] = check(DAY_NAMES[i], (cfg.daysMask & (1 << i)) != 0);
+            (i < 4 ? days1 : days2).addView(dayChecks[i]);
+        }
+        card.addView(hint("Dias de funcionamento:"));
+        card.addView(days1);
+        card.addView(days2);
+    }
+
+    private void buildFilters(LinearLayout root) {
+        LinearLayout card = card(root, "Filtros");
+        ignoreGroupsCheck = check("Ignorar grupos", cfg.ignoreGroups);
+        card.addView(ignoreGroupsCheck);
+
+        card.addView(hint("Quem recebe respostas:"));
+        RadioGroup g = new RadioGroup(this);
+        contactsAll = radio("Todos os contatos");
+        contactsOnly = radio("Somente os contatos da lista");
+        contactsExcept = radio("Todos, exceto os da lista");
+        g.addView(contactsAll);
+        g.addView(contactsOnly);
+        g.addView(contactsExcept);
+        (cfg.contactMode == Config.CONTACTS_ONLY_LIST ? contactsOnly
+                : cfg.contactMode == Config.CONTACTS_EXCEPT_LIST ? contactsExcept : contactsAll)
+                .setChecked(true);
+        card.addView(g);
+
+        card.addView(hint("Lista (um por linha): nome como aparece no WhatsApp ou número de telefone."));
+        contactList = edit(cfg.contactList, true);
+        contactList.setHint("Ex.: Maria Silva\n11 98765-4321");
+        card.addView(contactList);
+
+        card.addView(hint("Não repetir a mensagem padrão para o mesmo contato por (minutos, 0 = sempre responde):"));
+        cooldownEdit = edit(String.valueOf(cfg.cooldownMinutes), false);
+        cooldownEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
+        card.addView(cooldownEdit);
+
+        card.addView(button("Salvar configurações", v -> {
+            readForm();
+            cfg.save(this);
+            Toast.makeText(this, "Salvo!", Toast.LENGTH_SHORT).show();
+        }));
+    }
+
+    private void buildTest(LinearLayout root) {
+        LinearLayout card = card(root, "Testar sem o WhatsApp");
+        card.addView(hint("Simule uma mensagem para ver o que o app responderia agora."));
+        testName = edit("", false);
+        testName.setHint("Nome do contato");
+        card.addView(testName);
+        testMsg = edit("", true);
+        testMsg.setHint("Mensagem recebida");
+        card.addView(testMsg);
+        testResult = new TextView(this);
+        testResult.setPadding(0, dp(8), 0, 0);
+        testResult.setTextSize(15);
+        card.addView(button("Testar", v -> runTest()));
+        card.addView(testResult);
+    }
+
+    private void buildLog(LinearLayout root) {
+        LinearLayout card = card(root, "Histórico de respostas");
+        logText = new TextView(this);
+        logText.setTextSize(14);
+        card.addView(logText);
+        card.addView(button("Limpar histórico", v -> {
+            Config.clearLog(this);
+            logText.setText(Config.getLog(this));
+        }));
+    }
+
+    // ================= Ações =================
+
+    private void refreshStatus() {
+        boolean access = hasNotificationAccess();
+        String s;
+        if (!access) {
+            s = "⚠️ Falta liberar o acesso às notificações para o app ler o WhatsApp.";
+        } else if (!enabledSwitch.isChecked()) {
+            s = "⏸️ Acesso liberado, mas as respostas estão desligadas.";
+        } else {
+            s = "✅ Funcionando. Respondendo mensagens do WhatsApp e do WhatsApp Business.";
+        }
+        statusText.setText(s);
+        accessButton.setVisibility(access ? View.GONE : View.VISIBLE);
+    }
+
+    private boolean hasNotificationAccess() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
+    }
+
+    private void refreshRules() {
+        rulesBox.removeAllViews();
+        if (cfg.rules.isEmpty()) {
+            rulesBox.addView(hint("Nenhuma palavra-chave cadastrada."));
+        }
+        for (int i = 0; i < cfg.rules.size(); i++) {
+            final int idx = i;
+            Config.Rule r = cfg.rules.get(i);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setPadding(dp(10), dp(8), dp(10), dp(8));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(AZUL_CLARO);
+            bg.setCornerRadius(dp(8));
+            item.setBackground(bg);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            item.setLayoutParams(lp);
+
+            TextView k = new TextView(this);
+            k.setText("🔑 " + r.keywords);
+            k.setTypeface(Typeface.DEFAULT_BOLD);
+            k.setTextSize(15);
+            k.setTextColor(MARINHO);
+            TextView rep = new TextView(this);
+            rep.setText("↳ " + r.reply);
+            rep.setTextSize(14);
+            item.addView(k);
+            item.addView(rep);
+            item.setOnClickListener(v -> editRule(idx));
+            rulesBox.addView(item);
+        }
+    }
+
+    private void editRule(int index) {
+        boolean isNew = index < 0;
+        Config.Rule r = isNew ? new Config.Rule("", "") : cfg.rules.get(index);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText kw = edit(r.keywords, false);
+        kw.setHint("Palavras-chave (ex.: preço, valor)");
+        EditText rep = edit(r.reply, true);
+        rep.setHint("Resposta (pode usar {nome})");
+        box.addView(kw);
+        box.addView(rep);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(isNew ? "Nova palavra-chave" : "Editar palavra-chave")
+                .setView(box)
+                .setPositiveButton("Salvar", (d, w) -> {
+                    String k = kw.getText().toString().trim();
+                    String t = rep.getText().toString().trim();
+                    if (k.isEmpty() || t.isEmpty()) {
+                        Toast.makeText(this, "Preencha a palavra-chave e a resposta.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (isNew) {
+                        cfg.rules.add(new Config.Rule(k, t));
+                    } else {
+                        r.keywords = k;
+                        r.reply = t;
+                    }
+                    readForm();
+                    cfg.save(this);
+                    refreshRules();
+                })
+                .setNegativeButton("Cancelar", null);
+        if (!isNew) {
+            b.setNeutralButton("Excluir", (d, w) -> {
+                cfg.rules.remove(index);
+                readForm();
+                cfg.save(this);
+                refreshRules();
+            });
+        }
+        b.show();
+    }
+
+    private void pickTime(boolean start) {
+        int m = start ? cfg.startMinute : cfg.endMinute;
+        new TimePickerDialog(this, (view, h, min) -> {
+            if (start) cfg.startMinute = h * 60 + min;
+            else cfg.endMinute = h * 60 + min;
+            updateTimeButtons();
+        }, m / 60, m % 60, true).show();
+    }
+
+    private void updateTimeButtons() {
+        startBtn.setText(fmt(cfg.startMinute));
+        endBtn.setText(fmt(cfg.endMinute));
+    }
+
+    private void runTest() {
+        readForm();
+        String name = testName.getText().toString().trim();
+        String msg = testMsg.getText().toString().trim();
+        if (name.isEmpty() || msg.isEmpty()) {
+            testResult.setText("Preencha o nome e a mensagem.");
+            return;
+        }
+        long last = Config.getLastReply(this, name);
+        ReplyEngine.Decision d = ReplyEngine.decide(cfg, name, msg, false, Calendar.getInstance(), last);
+        StringBuilder sb = new StringBuilder();
+        if (d.reply == null) {
+            sb.append("❌ Não responderia.\nMotivo: ").append(d.reason);
+        } else {
+            sb.append("✅ Responderia (").append(d.reason).append("):\n\n").append(d.reply);
+        }
+        if (!cfg.enabled) sb.append("\n\n(Atenção: as respostas automáticas estão desligadas.)");
+        testResult.setText(sb.toString());
+    }
+
+    private void readForm() {
+        if (enabledSwitch == null) return;
+        cfg.enabled = enabledSwitch.isChecked();
+        cfg.defaultEnabled = defaultCheck.isChecked();
+        cfg.defaultMessage = defaultMsg.getText().toString();
+        cfg.scheduleEnabled = scheduleCheck.isChecked();
+        cfg.scheduleMode = modeInside.isChecked() ? Config.SCHEDULE_INSIDE : Config.SCHEDULE_OUTSIDE;
+        int mask = 0;
+        for (int i = 0; i < 7; i++) if (dayChecks[i].isChecked()) mask |= (1 << i);
+        cfg.daysMask = mask;
+        cfg.ignoreGroups = ignoreGroupsCheck.isChecked();
+        cfg.contactMode = contactsOnly.isChecked() ? Config.CONTACTS_ONLY_LIST
+                : contactsExcept.isChecked() ? Config.CONTACTS_EXCEPT_LIST : Config.CONTACTS_ALL;
+        cfg.contactList = contactList.getText().toString();
+        try {
+            cfg.cooldownMinutes = Math.max(0, Integer.parseInt(cooldownEdit.getText().toString().trim()));
+        } catch (NumberFormatException e) {
+            cfg.cooldownMinutes = 0;
+        }
+    }
+
+    // ================= Componentes visuais =================
+
+    private LinearLayout card(LinearLayout root, String title) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(18);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(MARINHO);
+        t.setPadding(0, dp(18), 0, dp(6));
+        root.addView(t);
+
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Color.parseColor("#D9DEE8"));
+        c.setBackground(bg);
+        root.addView(c);
+        return c;
+    }
+
+    private TextView hint(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(13);
+        t.setTextColor(TEXTO_APOIO);
+        t.setPadding(0, dp(6), 0, dp(4));
+        return t;
+    }
+
+    private TextView label(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(15);
+        return t;
+    }
+
+    private CheckBox check(String s, boolean on) {
+        CheckBox c = new CheckBox(this);
+        c.setText(s);
+        c.setChecked(on);
+        return c;
+    }
+
+    private RadioButton radio(String s) {
+        RadioButton r = new RadioButton(this);
+        r.setId(View.generateViewId());
+        r.setText(s);
+        return r;
+    }
+
+    private EditText edit(String value, boolean multiLine) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        if (multiLine) {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            e.setMinLines(2);
+            e.setGravity(Gravity.TOP | Gravity.START);
+        } else {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            e.setSingleLine(true);
+        }
+        return e;
+    }
+
+    private Button button(String s, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        GradientDrawable bb = new GradientDrawable();
+        bb.setColor(AZUL);
+        bb.setCornerRadius(dp(8));
+        b.setBackground(bb);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(6);
+        blp.bottomMargin = dp(6);
+        blp.rightMargin = dp(6);
+        b.setLayoutParams(blp);
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        return r;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private static String fmt(int minutes) {
+        return String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60);
+    }
+}
