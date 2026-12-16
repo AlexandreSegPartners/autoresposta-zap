@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private Switch enabledSwitch;
 
     private CheckBox menuCheck;
-    private EditText menuHeader, menuRestart;
+    private EditText menuHeader, menuRestart, moreHelpEdit;
     private LinearLayout deptBox;
 
     private CheckBox courtesyCheck;
@@ -177,9 +177,14 @@ public class MainActivity extends Activity {
         card.addView(button("+ Adicionar departamento", v -> editDept(-1)));
         refreshDepts();
 
-        card.addView(hint("Recomeçar o atendimento (mandar o menu de novo) depois de quantas horas sem conversa? "
-                + "0 = nunca"));
-        menuRestart = edit(String.valueOf(cfg.menuRestartHours), false);
+        card.addView(hint("Pergunta enviada quando o cliente volta a falar depois do agradecimento final "
+                + "(os setores são listados logo abaixo). Use {nome} e {saudacao}:"));
+        moreHelpEdit = edit(cfg.moreHelpReply, true);
+        card.addView(moreHelpEdit);
+
+        card.addView(hint("Recomeçar o atendimento (mandar o menu de abertura de novo) depois de quantos "
+                + "MINUTOS sem conversa? 0 = nunca"));
+        menuRestart = edit(String.valueOf(cfg.menuRestartMinutes), false);
         menuRestart.setInputType(InputType.TYPE_CLASS_NUMBER);
         card.addView(menuRestart);
     }
@@ -572,10 +577,11 @@ public class MainActivity extends Activity {
         cfg.greetingReply = greetingEdit.getText().toString();
         cfg.thanksReply = thanksEdit.getText().toString();
         cfg.menuHeader = menuHeader.getText().toString();
+        cfg.moreHelpReply = moreHelpEdit.getText().toString();
         try {
-            cfg.menuRestartHours = Math.max(0, Integer.parseInt(menuRestart.getText().toString().trim()));
+            cfg.menuRestartMinutes = Math.max(0, Integer.parseInt(menuRestart.getText().toString().trim()));
         } catch (NumberFormatException e) {
-            cfg.menuRestartHours = 0;
+            cfg.menuRestartMinutes = 0;
         }
         cfg.defaultEnabled = defaultCheck.isChecked();
         cfg.defaultMessage = defaultMsg.getText().toString();

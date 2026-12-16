@@ -94,14 +94,28 @@ public final class ReplyEngine {
     private static Decision decideMenu(Config c, String sender, String text, long nowMs,
                                        Config.FlowState old, String saud) {
         Config.FlowState st = old == null ? new Config.FlowState() : old.copy();
-        if (st.stage != Config.FlowState.NONE && c.menuRestartHours > 0
-                && nowMs - st.at > c.menuRestartHours * 3_600_000L) {
+        if (st.stage != Config.FlowState.NONE && c.menuRestartMinutes > 0
+                && nowMs - st.at > c.menuRestartMinutes * 60_000L) {
             st.stage = Config.FlowState.NONE; // muito tempo sem conversa: recomeça
         }
         st.at = nowMs;
 
         boolean thanks = c.courtesyEnabled && isThanks(text);
         boolean greetingOnly = isOnlyGreeting(text);
+
+        if (st.stage == Config.FlowState.CLOSED) {
+            int idx = matchDepartment(c, text);
+            if (idx >= 0) {
+                Config.Department d = c.departments.get(idx);
+                st.stage = Config.FlowState.DONE;
+                st.invalid = 0;
+                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+            }
+            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+            st.stage = Config.FlowState.MENU;
+            st.invalid = 0;
+            return new Decision(moreHelpMessage(c, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
+        }
 
         if (st.stage == Config.FlowState.NONE) {
             if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
@@ -150,10 +164,14 @@ public final class ReplyEngine {
 
     private static Decision courtesy(String template, String reason, String sender, String saud,
                                      long nowMs, Config.FlowState st) {
-        if (nowMs - st.courtesyAt < COURTESY_GAP_MS) {
+        boolean isThanksReply = "Agradecimento".equals(reason);
+        boolean recent = nowMs - st.courtesyAt < COURTESY_GAP_MS;
+        // Agradecimento só é bloqueado se o último também foi agradecimento (sem atendimento no meio)
+        if (recent && (!isThanksReply || st.stage == Config.FlowState.CLOSED)) {
             return new Decision(null, reason + " já respondido há pouco", false, st);
         }
         st.courtesyAt = nowMs;
+        if (isThanksReply) st.stage = Config.FlowState.CLOSED; // saudação final
         return new Decision(fill(template, sender, saud), reason, false, st);
     }
 
@@ -302,6 +320,11 @@ public final class ReplyEngine {
 
     public static String menuMessage(Config c, String sender, String saud) {
         return fill(c.menuHeader, sender, saud) + "\n\n" + optionsList(c)
+                + "\n\nResponda com o número ou o nome do setor.";
+    }
+
+    public static String moreHelpMessage(Config c, String sender, String saud) {
+        return fill(c.moreHelpReply, sender, saud) + "\n\n" + optionsList(c)
                 + "\n\nResponda com o número ou o nome do setor.";
     }
 

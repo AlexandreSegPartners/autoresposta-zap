@@ -189,6 +189,7 @@ public class WhatsAppListener extends NotificationListenerService {
         if (!cfg.departments.isEmpty()) {
             if (matchesTemplate(ReplyEngine.menuMessage(cfg, "{nome}", "{saudacao}"), t)) return true;
             if (matchesTemplate(ReplyEngine.invalidMessage(cfg), t)) return true;
+            if (matchesTemplate(ReplyEngine.moreHelpMessage(cfg, "{nome}", "{saudacao}"), t)) return true;
             for (Config.Department d : cfg.departments) {
                 if (matchesTemplate(ReplyEngine.departmentMessage(d, "{nome}"), t)) return true;
             }

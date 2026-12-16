@@ -49,6 +49,7 @@ public class Config {
         public static final int NONE = 0;      // ainda não recebeu o menu
         public static final int MENU = 1;      // menu enviado, aguardando o número
         public static final int DONE = 2;      // já escolheu o setor
+        public static final int CLOSED = 3;    // recebeu o agradecimento final
 
         public int stage = NONE;
         public long at = 0;       // última mensagem recebida desse contato
@@ -76,7 +77,8 @@ public class Config {
     public String greetingReply = "{saudacao}, {nome}! 😊 Em que posso ajudar?";
     public String thanksReply = "Nós que agradecemos, {nome}! Precisando, é só chamar. 😊";
     public List<Department> departments = new ArrayList<>();
-    public int menuRestartHours = 24; // 0 = nunca recomeça sozinho
+    public int menuRestartMinutes = 60; // 0 = nunca recomeça sozinho
+    public String moreHelpReply = "Precisa de algo mais, {nome}? Escolha uma opção:";
 
     public boolean defaultEnabled = true;
     public String defaultMessage = "Olá, {nome}! Recebi sua mensagem e responderei assim que possível.";
@@ -117,7 +119,12 @@ public class Config {
         cfg.thanksReply = sp.getString("thanksReply", cfg.thanksReply);
         cfg.menuEnabled = sp.getBoolean("menuEnabled", cfg.menuEnabled);
         cfg.menuHeader = sp.getString("menuHeader", cfg.menuHeader);
-        cfg.menuRestartHours = sp.getInt("menuRestartHours", cfg.menuRestartHours);
+        if (sp.contains("menuRestartMinutes")) {
+            cfg.menuRestartMinutes = sp.getInt("menuRestartMinutes", cfg.menuRestartMinutes);
+        } else if (sp.contains("menuRestartHours")) {
+            cfg.menuRestartMinutes = sp.getInt("menuRestartHours", 1) * 60; // versão antiga, em horas
+        }
+        cfg.moreHelpReply = sp.getString("moreHelpReply", cfg.moreHelpReply);
         String deps = sp.getString("departments", null);
         if (deps == null) {
             String[][] defs = {
@@ -189,7 +196,8 @@ public class Config {
                 .putString("thanksReply", thanksReply)
                 .putBoolean("menuEnabled", menuEnabled)
                 .putString("menuHeader", menuHeader)
-                .putInt("menuRestartHours", menuRestartHours)
+                .putInt("menuRestartMinutes", menuRestartMinutes)
+                .putString("moreHelpReply", moreHelpReply)
                 .putString("departments", deps.toString())
                 .putBoolean("enabled", enabled)
                 .putBoolean("defaultEnabled", defaultEnabled)
