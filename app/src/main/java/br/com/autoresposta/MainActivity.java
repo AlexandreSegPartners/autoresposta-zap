@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private Switch enabledSwitch;
 
     private CheckBox menuCheck;
-    private EditText menuHeader, menuRestart, moreHelpEdit;
+    private EditText menuHeader, listHeaderEdit, menuRestart, moreHelpEdit;
     private LinearLayout deptBox;
 
     private CheckBox courtesyCheck;
@@ -157,10 +157,11 @@ public class MainActivity extends Activity {
 
     private void buildMenu(LinearLayout root) {
         LinearLayout card = card(root, "Menu de atendimento");
-        card.addView(hint("Na primeira mensagem, o cliente recebe o menu numerado. Ao responder com o número "
-                + "ou o nome do setor (aceita sem acento, plural, abreviação e pequenos erros de digitação), "
-                + "recebe a mensagem do setor. Se responder outra coisa, o menu é repetido (até "
-                + ReplyEngine.MAX_INVALID + " vezes). Com o menu ligado, a mensagem padrão não é usada."));
+        card.addView(hint("Na primeira mensagem, o cliente recebe só a abertura (sem a lista). Se ele citar um "
+                + "setor (\"boleto\", \"sinistro\"...), recebe direto o contato do setor. Se pedir um departamento "
+                + "sem dizer qual (\"sim\", \"setor\", \"atendente\"), recebe a lista numerada. Outras perguntas "
+                + "ficam para o atendente. Aceita sem acento, plural, abreviação e pequenos erros de digitação. "
+                + "Com o menu ligado, a mensagem padrão não é usada."));
         menuCheck = check("Usar menu de atendimento", cfg.menuEnabled);
         card.addView(menuCheck);
 
@@ -168,6 +169,10 @@ public class MainActivity extends Activity {
                 + "igual ao cliente ou conforme o horário):"));
         menuHeader = edit(cfg.menuHeader, true);
         card.addView(menuHeader);
+
+        card.addView(hint("Texto antes da lista de departamentos (enviada só quando o cliente pede):"));
+        listHeaderEdit = edit(cfg.listHeader, true);
+        card.addView(listHeaderEdit);
 
         card.addView(hint("Departamentos (o número é a ordem da lista). Toque para editar. "
                 + "Na resposta, use {nome} e {setor}."));
@@ -177,8 +182,8 @@ public class MainActivity extends Activity {
         card.addView(button("+ Adicionar departamento", v -> editDept(-1)));
         refreshDepts();
 
-        card.addView(hint("Pergunta enviada quando o cliente volta a falar depois do agradecimento final "
-                + "(os setores são listados logo abaixo). Use {nome} e {saudacao}:"));
+        card.addView(hint("Pergunta enviada quando o cliente volta a falar depois da saudação final. "
+                + "Use {nome} e {saudacao}:"));
         moreHelpEdit = edit(cfg.moreHelpReply, true);
         card.addView(moreHelpEdit);
 
@@ -578,6 +583,7 @@ public class MainActivity extends Activity {
         cfg.greetingReply = greetingEdit.getText().toString();
         cfg.thanksReply = thanksEdit.getText().toString();
         cfg.menuHeader = menuHeader.getText().toString();
+        cfg.listHeader = listHeaderEdit.getText().toString();
         cfg.moreHelpReply = moreHelpEdit.getText().toString();
         try {
             cfg.menuRestartMinutes = Math.max(0, Integer.parseInt(menuRestart.getText().toString().trim()));

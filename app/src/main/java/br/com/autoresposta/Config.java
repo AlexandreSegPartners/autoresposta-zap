@@ -47,10 +47,11 @@ public class Config {
     /** Estado da conversa de cada contato no menu de atendimento. */
     public static class FlowState {
         public static final int NONE = 0;      // ainda não recebeu o menu
-        public static final int MENU = 1;      // menu enviado, aguardando o número
+        public static final int MENU = 1;      // lista de setores enviada, aguardando número ou nome
         public static final int DONE = 2;      // já escolheu o setor
         public static final int CLOSED = 3;    // recebeu o agradecimento final
         public static final int MORE_HELP = 4; // perguntou "precisa de algo mais?"
+        public static final int ASKED = 5;     // perguntou "como posso te ajudar?" (sem lista)
 
         public int stage = NONE;
         public long at = 0;       // última mensagem recebida desse contato
@@ -71,7 +72,8 @@ public class Config {
 
     // ---------- Menu de atendimento ----------
     public boolean menuEnabled = true;
-    public String menuHeader = "{saudacao}, {nome}! Como posso te ajudar? Escolha o departamento:";
+    public String menuHeader = "{saudacao}, {nome}! Como posso te ajudar ou deseja falar com algum departamento?";
+    public String listHeader = "Certo, {nome}! Com qual departamento você deseja falar?";
 
     // ---------- Cumprimentos e agradecimentos ----------
     public boolean courtesyEnabled = true;
@@ -79,7 +81,7 @@ public class Config {
     public String thanksReply = "Nós que agradecemos, {nome}! Precisando, é só chamar. 😊";
     public List<Department> departments = new ArrayList<>();
     public int menuRestartMinutes = 60; // 0 = nunca recomeça sozinho
-    public String moreHelpReply = "Precisa de algo mais, {nome}? Escolha uma opção:";
+    public String moreHelpReply = "Precisa de algo mais, {nome}?";
 
     public boolean defaultEnabled = true;
     public String defaultMessage = "Olá, {nome}! Recebi sua mensagem e responderei assim que possível.";
@@ -119,13 +121,16 @@ public class Config {
         cfg.greetingReply = sp.getString("greetingReply", cfg.greetingReply);
         cfg.thanksReply = sp.getString("thanksReply", cfg.thanksReply);
         cfg.menuEnabled = sp.getBoolean("menuEnabled", cfg.menuEnabled);
-        cfg.menuHeader = sp.getString("menuHeader", cfg.menuHeader);
+        cfg.menuHeader = sp.getString("menuHeader", cfg.menuHeader)
+                .replace(" Escolha o departamento:", "").replace("Escolha o departamento:", "").trim();
+        cfg.listHeader = sp.getString("listHeader", cfg.listHeader);
         if (sp.contains("menuRestartMinutes")) {
             cfg.menuRestartMinutes = sp.getInt("menuRestartMinutes", cfg.menuRestartMinutes);
         } else if (sp.contains("menuRestartHours")) {
             cfg.menuRestartMinutes = sp.getInt("menuRestartHours", 1) * 60; // versão antiga, em horas
         }
-        cfg.moreHelpReply = sp.getString("moreHelpReply", cfg.moreHelpReply);
+        cfg.moreHelpReply = sp.getString("moreHelpReply", cfg.moreHelpReply)
+                .replace(" Escolha uma opção:", "").replace("Escolha uma opção:", "").trim();
         String deps = sp.getString("departments", null);
         if (deps == null) {
             String[][] defs = {
@@ -197,6 +202,7 @@ public class Config {
                 .putString("thanksReply", thanksReply)
                 .putBoolean("menuEnabled", menuEnabled)
                 .putString("menuHeader", menuHeader)
+                .putString("listHeader", listHeader)
                 .putInt("menuRestartMinutes", menuRestartMinutes)
                 .putString("moreHelpReply", moreHelpReply)
                 .putString("departments", deps.toString())

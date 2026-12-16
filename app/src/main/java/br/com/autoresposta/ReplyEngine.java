@@ -102,75 +102,115 @@ public final class ReplyEngine {
 
         boolean thanks = c.courtesyEnabled && isThanks(text);
         boolean greetingOnly = isOnlyGreeting(text);
+        int dept = matchDepartmentByName(c, text);     // citou um setor específico?
+        boolean wantsList = asksForDepartment(text);   // pediu um setor sem dizer qual?
 
-        if (st.stage == Config.FlowState.CLOSED) {
-            int idx = matchDepartment(c, text);
-            if (idx >= 0) {
-                Config.Department d = c.departments.get(idx);
-                st.stage = Config.FlowState.DONE;
+        switch (st.stage) {
+            case Config.FlowState.NONE: {
+                if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+                if (dept >= 0) return goToDepartment(c, dept, sender, st);
+                st.stage = Config.FlowState.ASKED;
                 st.invalid = 0;
-                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+                return new Decision(fill(c.menuHeader, sender, saud), "Abertura: como posso ajudar?", false, st);
             }
-            if (thanks || isClosingOnly(text)) {
-                // Só uma despedida/cumprimento: encerra de novo com a saudação final (sem repetir em seguida)
-                return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-            }
-            st.stage = Config.FlowState.MORE_HELP;
-            st.invalid = 0;
-            return new Decision(moreHelpMessage(c, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
-        }
 
-        if (st.stage == Config.FlowState.MORE_HELP) {
-            int idx = matchDepartment(c, text);
-            if (idx >= 0) {
-                Config.Department d = c.departments.get(idx);
-                st.stage = Config.FlowState.DONE;
-                st.invalid = 0;
-                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+            case Config.FlowState.MENU: { // lista mostrada: aguardando número ou nome
+                int idx = matchDepartment(c, text);
+                if (idx >= 0) return goToDepartment(c, idx, sender, st);
+                if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+                if (greetingOnly) return new Decision(null, "Só um cumprimento: aguardando a escolha do setor", false, st);
+                st.invalid++;
+                if (st.invalid >= MAX_INVALID) {
+                    st.stage = Config.FlowState.ASKED; // desiste de insistir para não virar spam
+                    return new Decision(null, "Resposta fora das opções (" + MAX_INVALID
+                            + "ª vez): o app parou de repetir a lista", false, st);
+                }
+                return new Decision(invalidMessage(c), "Opção inválida: lista repetida", false, st);
             }
-            // Não escolheu setor ("não", "só isso", "tchau"...): finaliza com a saudação final
-            return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-        }
 
-        if (st.stage == Config.FlowState.NONE) {
-            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-            st.stage = Config.FlowState.MENU;
-            st.invalid = 0;
-            return new Decision(menuMessage(c, sender, saud), "Menu de atendimento", false, st);
-        }
+            case Config.FlowState.MORE_HELP:
+            case Config.FlowState.CLOSED: {
+                boolean wasMoreHelp = st.stage == Config.FlowState.MORE_HELP;
+                if (dept >= 0) return goToDepartment(c, dept, sender, st);
+                if (wantsList) return showList(c, sender, saud, st);
+                if (thanks || (isClosingOnly(text) && !isReopening(text))) {
+                    // Não era nada / só despedida: finaliza com a saudação final
+                    return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+                }
+                if (!wasMoreHelp) {
+                    st.stage = Config.FlowState.MORE_HELP;
+                    return new Decision(fill(c.moreHelpReply, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
+                }
+                // Respondeu ao "precisa de algo mais?" com uma pergunta: deixa para o atendente
+                st.stage = Config.FlowState.ASKED;
+                return keywordOrQuiet(c, sender, text, st, "Pergunta nova: aguardando o atendente");
+            }
 
-        if (st.stage == Config.FlowState.MENU) {
-            int idx = matchDepartment(c, text);
-            if (idx >= 0) {
-                Config.Department d = c.departments.get(idx);
-                st.stage = Config.FlowState.DONE;
-                st.invalid = 0;
-                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+            default: { // ASKED (perguntou "como posso ajudar?") ou DONE (já falou com um setor)
+                if (dept >= 0 && st.stage == Config.FlowState.ASKED) return goToDepartment(c, dept, sender, st);
+                if (wantsList) return showList(c, sender, saud, st);
+                Decision k = keywordOrQuiet(c, sender, text, st, null);
+                if (k.reply != null) return k;
+                if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+                if (greetingOnly && st.stage == Config.FlowState.DONE && c.courtesyEnabled) {
+                    return courtesy(c.greetingReply, "Cumprimento", sender, saud, nowMs, st);
+                }
+                return new Decision(null, st.stage == Config.FlowState.ASKED
+                        ? "Não citou um setor: aguardando o atendente"
+                        : "Cliente já foi encaminhado; nenhuma palavra-chave encontrada", false, st);
             }
-            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-            if (greetingOnly) {
-                return new Decision(null, "Só um cumprimento logo após o menu: aguardando a escolha", false, st);
-            }
-            st.invalid++;
-            if (st.invalid >= MAX_INVALID) {
-                st.stage = Config.FlowState.DONE; // desiste de insistir para não virar spam
-                return new Decision(null, "Resposta fora das opções (" + MAX_INVALID
-                        + "ª vez): o app parou de repetir o menu", false, st);
-            }
-            return new Decision(invalidMessage(c), "Opção inválida: menu repetido", false, st);
         }
+    }
 
-        // Já escolheu o setor: só palavras-chave
+    private static Decision goToDepartment(Config c, int idx, String sender, Config.FlowState st) {
+        Config.Department d = c.departments.get(idx);
+        st.stage = Config.FlowState.DONE;
+        st.invalid = 0;
+        return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+    }
+
+    private static Decision showList(Config c, String sender, String saud, Config.FlowState st) {
+        st.stage = Config.FlowState.MENU;
+        st.invalid = 0;
+        return new Decision(listMessage(c, sender, saud), "Pediu um departamento: lista enviada", false, st);
+    }
+
+    private static Decision keywordOrQuiet(Config c, String sender, String text, Config.FlowState st, String reason) {
         for (Config.Rule r : c.rules) {
             if (matches(r.keywords, text)) {
                 return new Decision(fill(r.reply, sender), "Palavra-chave: " + r.keywords.trim(), false, st);
             }
         }
-        if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-        if (c.courtesyEnabled && greetingOnly) {
-            return courtesy(c.greetingReply, "Cumprimento", sender, saud, nowMs, st);
+        return new Decision(null, reason == null ? "Nenhuma palavra-chave" : reason, false, st);
+    }
+
+    /** Pediu para falar com um setor sem dizer qual ("sim", "quero falar com um setor", "atendente"). */
+    public static boolean asksForDepartment(String text) {
+        String t = " " + normalize(text).replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").trim() + " ";
+        String[] triggers = {" departament", " setor", " area ", " areas ", " atendente", " humano", " opcao",
+                " opcoes", " menu ", " transfer", " encaminh", " responsavel", " falar com alguem",
+                " falar com uma pessoa", " falar com o pessoal", " lista "};
+        for (String tr : triggers) {
+            if (t.contains(tr)) return true;
         }
-        return new Decision(null, "Cliente já escolheu o setor; nenhuma palavra-chave encontrada", false, st);
+        // Resposta curta de "sim" à pergunta "deseja falar com algum departamento?"
+        String[] words = t.trim().split(" ");
+        if (words.length == 0 || words.length > 4 || t.trim().isEmpty()) return false;
+        boolean hasYes = false;
+        for (String w : words) {
+            if (YES_WORDS.contains(w)) hasYes = true;
+            else if (!GREETING_FILLERS.contains(w) && !w.equals("por") && !w.equals("favor")) return false;
+        }
+        return hasYes;
+    }
+
+    private static final java.util.Set<String> YES_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "sim", "s", "ss", "quero", "desejo", "gostaria", "claro", "pode", "ser", "isso", "favor", "positivo"));
+
+    /** Setor citado pelo nome ou palavra alternativa (números só valem depois que a lista foi mostrada). */
+    public static int matchDepartmentByName(Config c, String text) {
+        if (text == null || text.trim().matches("^\\d{1,2}(\\D.*)?$")) return -1;
+        return matchDepartment(c, text);
     }
 
     // ---------- Cumprimentos e agradecimentos ----------
@@ -237,6 +277,21 @@ public final class ReplyEngine {
             if (!CLOSING_WORDS.contains(w) && !GREETING_FILLERS.contains(w)) return false;
         }
         return true;
+    }
+
+    private static final java.util.Set<String> OPENERS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "oi", "oie", "ola", "opa", "eai", "alo", "hello", "hi"));
+
+    /** "oi", "olá, tudo bem?": o cliente está puxando conversa de novo, não se despedindo. */
+    public static boolean isReopening(String text) {
+        String t = normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return false;
+        boolean opener = false;
+        for (String w : t.split(" ")) {
+            if (OPENERS.contains(w)) opener = true;
+            else if (CLOSING_WORDS.contains(w) && !GREETING_FILLERS.contains(w)) return false;
+        }
+        return opener;
     }
 
     /** Agradecimento curto ("obrigado", "muito obrigada!", "valeu", "obg"). */
@@ -351,13 +406,8 @@ public final class ReplyEngine {
         return sb.toString();
     }
 
-    public static String menuMessage(Config c, String sender, String saud) {
-        return fill(c.menuHeader, sender, saud) + "\n\n" + optionsList(c)
-                + "\n\nResponda com o número ou o nome do setor.";
-    }
-
-    public static String moreHelpMessage(Config c, String sender, String saud) {
-        return fill(c.moreHelpReply, sender, saud) + "\n\n" + optionsList(c)
+    public static String listMessage(Config c, String sender, String saud) {
+        return fill(c.listHeader, sender, saud) + "\n\n" + optionsList(c)
                 + "\n\nResponda com o número ou o nome do setor.";
     }
 
