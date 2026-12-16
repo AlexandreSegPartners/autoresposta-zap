@@ -297,7 +297,8 @@ public class MainActivity extends Activity {
                 + "Use {nome} e {saudacao}:"));
         greetingEdit = edit(cfg.greetingReply, true);
         card.addView(greetingEdit);
-        card.addView(hint("Resposta ao agradecimento:"));
+        card.addView(hint("Saudação final: resposta ao agradecimento e ao encerramento (quando, depois do "
+                + "\"precisa de algo mais?\", o cliente responde algo que não é um setor):"));
         thanksEdit = edit(cfg.thanksReply, true);
         card.addView(thanksEdit);
     }

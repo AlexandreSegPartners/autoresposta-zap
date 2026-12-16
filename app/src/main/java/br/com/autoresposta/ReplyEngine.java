@@ -111,10 +111,25 @@ public final class ReplyEngine {
                 st.invalid = 0;
                 return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
             }
-            if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
-            st.stage = Config.FlowState.MENU;
+            if (thanks || isClosingOnly(text)) {
+                // Só uma despedida/cumprimento: encerra de novo com a saudação final (sem repetir em seguida)
+                return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+            }
+            st.stage = Config.FlowState.MORE_HELP;
             st.invalid = 0;
             return new Decision(moreHelpMessage(c, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
+        }
+
+        if (st.stage == Config.FlowState.MORE_HELP) {
+            int idx = matchDepartment(c, text);
+            if (idx >= 0) {
+                Config.Department d = c.departments.get(idx);
+                st.stage = Config.FlowState.DONE;
+                st.invalid = 0;
+                return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+            }
+            // Não escolheu setor ("não", "só isso", "tchau"...): finaliza com a saudação final
+            return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
         }
 
         if (st.stage == Config.FlowState.NONE) {
@@ -202,6 +217,24 @@ public final class ReplyEngine {
         if (t.isEmpty()) return false;
         for (String w : t.split(" ")) {
             if (!GREETING_FILLERS.contains(w)) return false;
+        }
+        return true;
+    }
+
+    private static final java.util.Set<String> CLOSING_WORDS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "tchau", "tchauzinho", "ate", "mais", "logo", "breve", "amanha", "ok", "okay", "certo", "nada", "nao",
+            "n", "so", "isso", "era", "mesmo", "entendi", "ta", "to", "tah", "perfeito", "show", "otimo", "otima",
+            "de", "fim", "semana", "abraco", "abracos", "abs", "joia", "combinado", "tranquilo", "sim", "ss",
+            "pronto", "resolvido", "por", "enquanto", "agora", "tudo", "certinho", "valeu", "falou", "flw",
+            "bjs", "beijos", "obrigado", "obrigada", "muito", "mto", "pela", "atencao", "ajuda", "nos", "falamos",
+            "precisa", "preciso", "nenhum", "nenhuma", "uma", "um", "coisa", "outra"));
+
+    /** Só uma despedida ("tchau", "não, só isso", "ok", "boa noite", 👍). */
+    public static boolean isClosingOnly(String text) {
+        String t = normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) return text != null && !text.trim().isEmpty(); // só emoji / pontuação
+        for (String w : t.split(" ")) {
+            if (!CLOSING_WORDS.contains(w) && !GREETING_FILLERS.contains(w)) return false;
         }
         return true;
     }

@@ -50,6 +50,7 @@ public class Config {
         public static final int MENU = 1;      // menu enviado, aguardando o número
         public static final int DONE = 2;      // já escolheu o setor
         public static final int CLOSED = 3;    // recebeu o agradecimento final
+        public static final int MORE_HELP = 4; // perguntou "precisa de algo mais?"
 
         public int stage = NONE;
         public long at = 0;       // última mensagem recebida desse contato
