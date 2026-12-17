@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
             boolean hasLink = ReplyEngine.waLink(d.phone, d.name) != null;
             ph.setText(hasLink
                     ? "📱 " + d.phone + (d.attendant.isEmpty() ? "" : " (" + d.attendant + ")")
-                    : "⚠️ Falta o WhatsApp do atendente");
+                    : "⚠️ Falta o WhatsApp do atendente (até lá, vai o link de " + cfg.fallbackDept + ")");
             ph.setTextSize(13);
             ph.setTextColor(hasLink ? TEXTO_APOIO : Color.parseColor("#B3261E"));
             item.addView(ph);

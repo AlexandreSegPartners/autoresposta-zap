@@ -278,7 +278,7 @@ public final class ReplyEngine {
         Config.Department d = c.departments.get(idx);
         st.stage = Config.FlowState.DONE;
         st.invalid = 0;
-        return new Decision(departmentMessage(d, sender), "Setor: " + d.name, false, st);
+        return new Decision(departmentMessage(c, d, sender), "Setor: " + d.name, false, st);
     }
 
     private static Decision showList(Config c, String sender, String saud, Config.FlowState st) {
@@ -528,23 +528,26 @@ public final class ReplyEngine {
                 + "\n\nResponda com o número ou o nome do setor.";
     }
 
-    public static String departmentMessage(Config.Department d, String sender) {
-        String att = d.attendant == null ? "" : d.attendant.trim();
+    /**
+     * Resposta do setor + link para o WhatsApp do atendente. Se o setor ainda não tem número,
+     * usa o link do setor configurado para os casos sem resposta (ex.: Administrativo).
+     */
+    public static String departmentMessage(Config c, Config.Department d, String sender) {
+        Config.Department target = d;
+        if (waLink(d.phone, d.name) == null && (d.phone == null || d.phone.trim().isEmpty())) {
+            Config.Department alt = findDepartment(c, c.fallbackDept);
+            if (alt != null && waLink(alt.phone, alt.name) != null) target = alt;
+        }
+        String att = target.attendant == null ? "" : target.attendant.trim();
         String msg = fill(d.reply.replace("{setor}", d.name).replace("{atendente}", att), sender);
-        String contact = contactLine(d);
         if (msg.contains("{link}")) {
-            String link = waLink(d.phone, d.name);
-            return msg.replace("{link}", link != null ? link : (d.phone == null ? "" : d.phone.trim()));
+            String link = waLink(target.phone, target.name);
+            String shown = contactAsNumber && link != null ? formatPhone(target.phone) : link;
+            return msg.replace("{link}", shown != null ? shown
+                    : (target.phone == null ? "" : target.phone.trim()));
         }
-        if (contact.isEmpty()) {
-            // Sem número cadastrado: não fala em "link abaixo"
-            if (Config.DEFAULT_DEPT_REPLY.equals(d.reply)) {
-                return fill("Certo, {nome}! Vou te encaminhar para o setor de " + d.name
-                        + ". Em breve um atendente vai falar com você.", sender);
-            }
-            return msg.replace("{link}", "");
-        }
-        return msg + "\n\n" + contact;
+        String contact = contactLine(target);
+        return contact.isEmpty() ? msg : msg + "\n\n" + contact;
     }
 
     // ---------- Fora do horário comercial ----------

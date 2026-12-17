@@ -95,12 +95,23 @@ public class Config {
     public boolean fallbackEnabled = true;
     public static final String OLD_FALLBACK = "Nesse caso, vou te passar o telefone da área administrativa "
             + "para que possa verificar se é possível.";
-    public String fallbackText = "Certo, nesse caso, vou te passar o telefone da área administrativa para que "
-            + "possa verificar se é possível atender a sua solicitação.";
+    public static final String OLD_FALLBACK_2 = "Certo, nesse caso, vou te passar o telefone da área "
+            + "administrativa para que possa verificar se é possível atender a sua solicitação.";
+    public String fallbackText = "Certo, nesse caso, vou te passar o telefone do suporte "
+            + "(sistemas@segpartners.com.br) para que possa verificar se é possível atender a sua solicitação.";
     public String clarifyText = "Desculpa, {nome}, não consegui entender a sua solicitação. Pode informar para "
             + "qual tipo de atendimento está entrando em contato?";
-    public String fallbackDept = "Administrativo"; // setor cujo atendente recebe esses casos
+    public String fallbackDept = "Sistemas"; // setor cujo atendente recebe esses casos
     public boolean contactAsNumber = false; // mostrar o número formatado em vez do link wa.me
+    public static final String SISTEMAS_ALIASES = "sistema, suporte, acesso, senha, login";
+    private boolean loadRulesAndSave = false;
+
+    private static Department findDept(Config cfg, String name) {
+        for (Department d : cfg.departments) {
+            if (ReplyEngine.normalize(d.name).equals(ReplyEngine.normalize(name))) return d;
+        }
+        return null;
+    }
 
     public static final String DEFAULT_DEPT_REPLY =
             "Certo, {nome}! Para falar com o setor de {setor}, toque no link abaixo e fale direto com o atendente:";
@@ -152,7 +163,8 @@ public class Config {
         cfg.listHeader = sp.getString("listHeader", cfg.listHeader);
         cfg.fallbackEnabled = sp.getBoolean("fallbackEnabled", cfg.fallbackEnabled);
         String fb = sp.getString("fallbackText", cfg.fallbackText);
-        cfg.fallbackText = fb.equals(OLD_FALLBACK) ? cfg.fallbackText : fb; // atualiza o texto antigo padrão
+        // atualiza os textos padrão antigos
+        cfg.fallbackText = (fb.equals(OLD_FALLBACK) || fb.equals(OLD_FALLBACK_2)) ? cfg.fallbackText : fb;
         cfg.clarifyText = sp.getString("clarifyText", cfg.clarifyText);
         cfg.fallbackDept = sp.getString("fallbackDept", cfg.fallbackDept);
         if (sp.contains("menuRestartMinutes")) {
@@ -169,7 +181,8 @@ public class Config {
                     {"Conciliação", "comissão, comissões, extrato"},
                     {"Cobrança", "boleto, parcela, pagamento, pagar"},
                     {"Sinistros", "acidente, batida, roubo, furto, guincho, assistência"},
-                    {"Administrativo", "adm, administração"}};
+                    {"Administrativo", "adm, administração"},
+                    {"Sistemas", SISTEMAS_ALIASES}};
             for (String[] d : defs) {
                 cfg.departments.add(new Department(d[0], DEFAULT_DEPT_REPLY, d[1]));
             }
@@ -189,6 +202,18 @@ public class Config {
             }
         }
 
+        // Uma vez só: casos sem resposta passam do Administrativo para o suporte de Sistemas
+        if (!sp.getBoolean("migr_sistemas_v1", false)) {
+            if (deps != null && findDept(cfg, "Sistemas") == null) {
+                cfg.departments.add(new Department("Sistemas", DEFAULT_DEPT_REPLY, SISTEMAS_ALIASES));
+            }
+            if ("administrativo".equals(ReplyEngine.normalize(cfg.fallbackDept))) cfg.fallbackDept = "Sistemas";
+            sp.edit().putBoolean("migr_sistemas_v1", true).apply();
+            if (deps != null) {
+                cfg.loadRulesAndSave = true;
+            }
+        }
+
         String json = sp.getString("rules", null);
         if (json == null) {
             cfg.rules.add(new Rule("preço, valor, quanto custa",
@@ -204,6 +229,10 @@ public class Config {
                 }
             } catch (Exception ignored) {
             }
+        }
+        if (cfg.loadRulesAndSave) {
+            cfg.loadRulesAndSave = false;
+            cfg.save(c); // grava o departamento Sistemas adicionado
         }
         return cfg;
     }
