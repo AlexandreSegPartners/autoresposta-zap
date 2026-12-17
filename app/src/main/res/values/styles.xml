@@ -7,4 +7,11 @@
         <item name="android:windowBackground">@color/sp_fundo</item>
         <item name="android:colorButtonNormal">@color/sp_azul</item>
     </style>
+
+    <style name="Tema.SegPartners.Escuro" parent="@android:style/Theme.Material">
+        <item name="android:colorPrimary">@color/sp_marinho</item>
+        <item name="android:colorPrimaryDark">@color/sp_marinho_escuro</item>
+        <item name="android:colorAccent">@color/sp_azul_escuro_modo</item>
+        <item name="android:windowBackground">@color/sp_fundo_escuro</item>
+    </style>
 </resources>

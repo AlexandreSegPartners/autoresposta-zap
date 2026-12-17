@@ -8,6 +8,9 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.widget.ImageView;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
@@ -32,11 +35,27 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     // Paleta Grupo SegPartners
-    private static final int MARINHO = Color.parseColor("#2E3F6B");
-    private static final int AZUL = Color.parseColor("#2F6CAB");
-    private static final int AZUL_CLARO = Color.parseColor("#EAF1F9");
-    private static final int PRATA = Color.parseColor("#A7A9AC");
-    private static final int TEXTO_APOIO = Color.parseColor("#5E6677");
+    // (os valores mudam no modo escuro; veja applyPalette)
+    private int MARINHO = Color.parseColor("#2E3F6B");
+    private int AZUL = Color.parseColor("#2F6CAB");
+    private int AZUL_CLARO = Color.parseColor("#EAF1F9");
+    private int TEXTO_APOIO = Color.parseColor("#5E6677");
+    private int CARTAO = Color.WHITE;
+    private int BORDA = Color.parseColor("#D9DEE8");
+    private int ALERTA = ALERTA;
+
+    private boolean dark;
+
+    private void applyPalette() {
+        if (!dark) return;
+        MARINHO = Color.parseColor("#9DB8E6");
+        AZUL = Color.parseColor("#3A78BC");
+        AZUL_CLARO = Color.parseColor("#232E45");
+        TEXTO_APOIO = Color.parseColor("#A9B1C1");
+        CARTAO = Color.parseColor("#1B2130");
+        BORDA = Color.parseColor("#2C3547");
+        ALERTA = Color.parseColor("#F2B8B5");
+    }
     private static final String[] DAY_NAMES = {"Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"};
 
     private Config cfg;
@@ -77,6 +96,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        dark = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("dark", false);
+        setTheme(dark ? R.style.Tema_SegPartners_Escuro : R.style.Tema_SegPartners);
+        applyPalette();
         super.onCreate(savedInstanceState);
         cfg = Config.load(this);
 
@@ -84,6 +106,7 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(12), dp(16), dp(32));
 
+        buildHeader(root);
         buildStatus(root);
         buildMenu(root);
         buildCourtesy(root);
@@ -97,6 +120,45 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    // ================= Modo claro / escuro (botão no topo) =================
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        MenuItem it = menu.add(0, 1, 0, dark ? "☀️ Claro" : "🌙 Escuro");
+        it.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == 1) {
+            readForm();
+            cfg.save(this);
+            getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("dark", !dark).apply();
+            recreate();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void buildHeader(LinearLayout root) {
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE); // o logo tem letras azul-marinho: fundo sempre claro
+        bg.setCornerRadius(dp(12));
+        if (dark) bg.setStroke(dp(1), BORDA);
+        box.setBackground(bg);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo_segpartners);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription("Grupo SegPartners");
+        logo.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(52)));
+        box.addView(logo);
+        root.addView(box);
     }
 
     @Override
@@ -669,24 +731,50 @@ public class MainActivity extends Activity {
 
     // ================= Componentes visuais =================
 
+    /** Seção com título que abre/fecha ao tocar (fechada por padrão, exceto o Status). */
     private LinearLayout card(LinearLayout root, String title) {
+        boolean open = title.equals("Status");
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, dp(18), 0, dp(6));
+
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextSize(18);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(MARINHO);
-        t.setPadding(0, dp(18), 0, dp(6));
-        root.addView(t);
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView arrow = new TextView(this);
+        arrow.setText(open ? "▾" : "▸");
+        arrow.setTextSize(22);
+        arrow.setTextColor(MARINHO);
+        arrow.setPadding(dp(12), 0, dp(4), 0);
+        arrow.setContentDescription(open ? "Fechar seção" : "Abrir seção");
+
+        header.addView(t);
+        header.addView(arrow);
+        root.addView(header);
 
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(14), dp(12), dp(14), dp(12));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.WHITE);
+        bg.setColor(CARTAO);
         bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), Color.parseColor("#D9DEE8"));
+        bg.setStroke(dp(1), BORDA);
         c.setBackground(bg);
+        c.setVisibility(open ? View.VISIBLE : View.GONE);
         root.addView(c);
+
+        header.setOnClickListener(v -> {
+            boolean show = c.getVisibility() != View.VISIBLE;
+            c.setVisibility(show ? View.VISIBLE : View.GONE);
+            arrow.setText(show ? "▾" : "▸");
+            arrow.setContentDescription(show ? "Fechar seção" : "Abrir seção");
+        });
         return c;
     }
 

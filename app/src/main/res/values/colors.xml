@@ -6,4 +6,7 @@
     <color name="sp_azul">#2F6CAB</color>         <!-- azul do triângulo: botões, chaves e marcações -->
     <color name="sp_prata">#A7A9AC</color>        <!-- prata do logo: textos de apoio e bordas -->
     <color name="sp_fundo">#F3F5F9</color>        <!-- fundo das telas -->
+    <color name="icone_fundo">#FFFFFF</color>
+    <color name="sp_fundo_escuro">#121722</color>
+    <color name="sp_azul_escuro_modo">#5B93D3</color>
 </resources>
