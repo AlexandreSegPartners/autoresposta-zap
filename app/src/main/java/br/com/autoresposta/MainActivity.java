@@ -42,7 +42,7 @@ public class MainActivity extends Activity {
     private int TEXTO_APOIO = Color.parseColor("#5E6677");
     private int CARTAO = Color.WHITE;
     private int BORDA = Color.parseColor("#D9DEE8");
-    private int ALERTA = ALERTA;
+    private int ALERTA = Color.parseColor("#B3261E");
 
     private boolean dark;
 
