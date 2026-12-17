@@ -11,8 +11,8 @@ android {
         applicationId "br.com.segpartners.autorespostazap"
         minSdk 24
         targetSdk 34
-        versionCode 14
-        versionName "2.3"
+        versionCode 15
+        versionName "2.4"
     }
 
     // Chave fixa de assinatura. Os valores vêm dos segredos do GitHub (KEYSTORE_FILE e KEYSTORE_PASSWORD).
@@ -31,6 +31,13 @@ android {
             if (System.getenv("KEYSTORE_PASSWORD")) {
                 signingConfig signingConfigs.release
             }
+        }
+    }
+
+    // Nome do APK gerado: AutoResponderSPB-<versão>.apk
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "AutoResponderSPB-${variant.versionName}.apk"
         }
     }
 
