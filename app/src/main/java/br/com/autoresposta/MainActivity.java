@@ -46,6 +46,11 @@ public class MainActivity extends Activity {
 
     private boolean dark;
 
+    /** Seções da tela: só uma fica aberta por vez. */
+    private final java.util.List<LinearLayout> sections = new java.util.ArrayList<>();
+    private final java.util.List<TextView> arrows = new java.util.ArrayList<>();
+    private ScrollView scroll;
+
     private void applyPalette() {
         if (!dark) return;
         MARINHO = Color.parseColor("#9DB8E6");
@@ -117,7 +122,7 @@ public class MainActivity extends Activity {
         buildTest(root);
         buildLog(root);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
     }
@@ -774,11 +779,22 @@ public class MainActivity extends Activity {
         c.setVisibility(open ? View.VISIBLE : View.GONE);
         root.addView(c);
 
+        sections.add(c);
+        arrows.add(arrow);
         header.setOnClickListener(v -> {
             boolean show = c.getVisibility() != View.VISIBLE;
-            c.setVisibility(show ? View.VISIBLE : View.GONE);
-            arrow.setText(show ? "▾" : "▸");
-            arrow.setContentDescription(show ? "Fechar seção" : "Abrir seção");
+            // Fecha todas as seções e abre só a escolhida
+            for (int i = 0; i < sections.size(); i++) {
+                sections.get(i).setVisibility(View.GONE);
+                arrows.get(i).setText("▸");
+                arrows.get(i).setContentDescription("Abrir seção");
+            }
+            if (show) {
+                c.setVisibility(View.VISIBLE);
+                arrow.setText("▾");
+                arrow.setContentDescription("Fechar seção");
+                header.post(() -> scroll.smoothScrollTo(0, header.getTop()));
+            }
         });
         return c;
     }
