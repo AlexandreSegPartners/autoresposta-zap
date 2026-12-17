@@ -21,6 +21,7 @@ public class Config {
 
     public static final int SCHEDULE_OUTSIDE = 0; // responde só FORA do horário de funcionamento
     public static final int SCHEDULE_INSIDE = 1;  // responde só DENTRO do horário de funcionamento
+    public static final int SCHEDULE_AWAY = 2;    // fora do horário: mensagem de ausência
 
     public static class Rule {
         public String keywords; // separadas por vírgula
@@ -60,6 +61,7 @@ public class Config {
         public int invalid = 0;   // respostas fora das opções seguidas
         public long courtesyAt = 0; // última resposta de cortesia (bom dia / obrigado)
         public long fallbackAt = 0; // última vez que mandou "vou te passar o telefone da área..."
+        public long awayAt = 0;     // última mensagem de ausência (fora do horário comercial)
 
         public FlowState copy() {
             FlowState f = new FlowState();
@@ -68,6 +70,7 @@ public class Config {
             f.invalid = invalid;
             f.courtesyAt = courtesyAt;
             f.fallbackAt = fallbackAt;
+            f.awayAt = awayAt;
             return f;
         }
     }
@@ -92,6 +95,7 @@ public class Config {
     public String fallbackText = "Nesse caso, vou te passar o telefone da área administrativa para que possa "
             + "verificar se é possível.";
     public String fallbackDept = "Administrativo"; // setor cujo atendente recebe esses casos
+    public boolean contactAsNumber = false; // mostrar o número formatado em vez do link wa.me
 
     public static final String DEFAULT_DEPT_REPLY =
             "Certo, {nome}! Para falar com o setor de {setor}, toque no link abaixo e fale direto com o atendente:";
@@ -101,9 +105,11 @@ public class Config {
 
     public List<Rule> rules = new ArrayList<>();
 
-    public boolean scheduleEnabled = false;
-    public int scheduleMode = SCHEDULE_OUTSIDE;
-    public int startMinute = 8 * 60;   // 08:00
+    public boolean scheduleEnabled = true;
+    public int scheduleMode = SCHEDULE_AWAY;
+    public String awayMessage = "{saudacao}, {nome}! Nosso horário de atendimento é de {horario}. "
+            + "No momento estamos fora do horário comercial, mas vamos retornar sua mensagem {retorno}. 😊";
+    public int startMinute = 9 * 60;   // 09:00
     public int endMinute = 18 * 60;    // 18:00
     public int daysMask = 0b0111110;   // segunda a sexta (bit 0 = domingo ... bit 6 = sábado)
 
@@ -122,6 +128,8 @@ public class Config {
         cfg.defaultMessage = sp.getString("defaultMessage", cfg.defaultMessage);
         cfg.scheduleEnabled = sp.getBoolean("scheduleEnabled", cfg.scheduleEnabled);
         cfg.scheduleMode = sp.getInt("scheduleMode", cfg.scheduleMode);
+        cfg.awayMessage = sp.getString("awayMessage", cfg.awayMessage);
+        cfg.contactAsNumber = sp.getBoolean("contactAsNumber", cfg.contactAsNumber);
         cfg.startMinute = sp.getInt("startMinute", cfg.startMinute);
         cfg.endMinute = sp.getInt("endMinute", cfg.endMinute);
         cfg.daysMask = sp.getInt("daysMask", cfg.daysMask);
@@ -235,6 +243,8 @@ public class Config {
                 .putString("defaultMessage", defaultMessage)
                 .putBoolean("scheduleEnabled", scheduleEnabled)
                 .putInt("scheduleMode", scheduleMode)
+                .putString("awayMessage", awayMessage)
+                .putBoolean("contactAsNumber", contactAsNumber)
                 .putInt("startMinute", startMinute)
                 .putInt("endMinute", endMinute)
                 .putInt("daysMask", daysMask)
@@ -272,6 +282,7 @@ public class Config {
             f.invalid = Integer.parseInt(p[2]);
             if (p.length > 3) f.courtesyAt = Long.parseLong(p[3]);
             if (p.length > 4) f.fallbackAt = Long.parseLong(p[4]);
+            if (p.length > 5) f.awayAt = Long.parseLong(p[5]);
         } catch (Exception ignored) {
         }
         return f;
@@ -279,7 +290,7 @@ public class Config {
 
     public static void setFlow(Context c, String key, FlowState f) {
         c.getSharedPreferences("flow", Context.MODE_PRIVATE).edit()
-                .putString(ReplyEngine.normalize(key), f.stage + "|" + f.at + "|" + f.invalid + "|" + f.courtesyAt + "|" + f.fallbackAt)
+                .putString(ReplyEngine.normalize(key), f.stage + "|" + f.at + "|" + f.invalid + "|" + f.courtesyAt + "|" + f.fallbackAt + "|" + f.awayAt)
                 .apply();
     }
 

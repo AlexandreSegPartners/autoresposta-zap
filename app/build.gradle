@@ -11,8 +11,8 @@ android {
         applicationId "br.com.segpartners.autorespostazap"
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName "1.8"
+        versionCode 10
+        versionName "1.9"
     }
 
     // Chave fixa de assinatura. Os valores vêm dos segredos do GitHub (KEYSTORE_FILE e KEYSTORE_PASSWORD).

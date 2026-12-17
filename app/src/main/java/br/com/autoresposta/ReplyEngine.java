@@ -45,7 +45,10 @@ public final class ReplyEngine {
                                   Calendar now, long lastReplyAt, Config.FlowState flow) {
         if (isGroup && c.ignoreGroups) return no("Mensagem de grupo (grupos estão sendo ignorados)");
         if (!contactAllowed(c, sender)) return no("Contato barrado pelo filtro de contatos");
-        if (c.scheduleEnabled && !scheduleAllows(c, now)) {
+        contactAsNumber = c.contactAsNumber;
+        if (c.scheduleEnabled && c.scheduleMode == Config.SCHEDULE_AWAY) {
+            if (!isInsideBusinessHours(c, now)) return away(c, sender, text, now, flow);
+        } else if (c.scheduleEnabled && !scheduleAllows(c, now)) {
             return no(c.scheduleMode == Config.SCHEDULE_OUTSIDE
                     ? "Dentro do horário de funcionamento (só responde fora dele)"
                     : "Fora do horário de funcionamento (só responde dentro dele)");
@@ -198,12 +201,15 @@ public final class ReplyEngine {
         return null;
     }
 
-    /** "👉 Fale com Ana: https://wa.me/55..." (ou o número, se não der para montar o link). */
+    /** Se true, mostra o número formatado (+55 11 98765-4321) em vez do link wa.me. */
+    public static boolean contactAsNumber = false;
+
+    /** "👉 Fale com Ana: https://wa.me/5511987654321" (ou o número, se não der para montar o link). */
     public static String contactLine(Config.Department d) {
         String link = waLink(d.phone, d.name);
         String who = d.attendant == null || d.attendant.trim().isEmpty()
                 ? "Fale com o atendente" : "Fale com " + d.attendant.trim();
-        if (link != null) return "👉 " + who + ": " + link;
+        if (link != null) return "👉 " + who + ": " + (contactAsNumber ? formatPhone(d.phone) : link);
         if (d.phone != null && !d.phone.trim().isEmpty()) return "👉 " + who + ": " + d.phone.trim();
         return "";
     }
@@ -215,13 +221,22 @@ public final class ReplyEngine {
         if (digits.startsWith("0")) digits = digits.replaceFirst("^0+", "");
         if (digits.length() == 10 || digits.length() == 11) digits = "55" + digits; // DDD + número
         if (digits.length() < 12 || digits.length() > 13) return null;
-        String text = "Olá! Vim pelo atendimento automático. Setor: " + deptName;
-        try {
-            text = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20");
-        } catch (Exception e) {
-            return "https://wa.me/" + digits;
-        }
-        return "https://wa.me/" + digits + "?text=" + text;
+        return "https://wa.me/" + digits; // link curto
+    }
+
+    private static String phoneDigits(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("\\D", "").replaceFirst("^0+", "");
+        if (digits.length() == 10 || digits.length() == 11) digits = "55" + digits;
+        return digits;
+    }
+
+    /** +55 11 98765-4321 */
+    public static String formatPhone(String phone) {
+        String d = phoneDigits(phone);
+        if (d.length() < 12 || d.length() > 13) return phone == null ? "" : phone.trim();
+        String ddd = d.substring(2, 4), num = d.substring(4);
+        int cut = num.length() - 4;
+        return "+55 " + ddd + " " + num.substring(0, cut) + "-" + num.substring(cut);
     }
 
     private static Decision goToDepartment(Config c, int idx, String sender, Config.FlowState st) {
@@ -494,6 +509,82 @@ public final class ReplyEngine {
             return msg.replace("{link}", "");
         }
         return msg + "\n\n" + contact;
+    }
+
+    // ---------- Fora do horário comercial ----------
+
+    private static Decision away(Config c, String sender, String text, Calendar now, Config.FlowState flow) {
+        Config.FlowState st = flow == null ? new Config.FlowState() : flow.copy();
+        long lastOpen = lastOpeningBefore(c, now);
+        if (st.awayAt > 0 && st.awayAt >= lastOpen) {
+            return new Decision(null, "Fora do horário: mensagem de ausência já enviada", false, st);
+        }
+        st.awayAt = now.getTimeInMillis();
+        String saud = greetingOf(text);
+        if (saud == null) saud = greetingByTime(now);
+        return new Decision(awayMessage(c, sender, saud, now), "Fora do horário comercial", false, st);
+    }
+
+    public static String awayMessage(Config c, String sender, String saud, Calendar now) {
+        String t = c.awayMessage
+                .replace("{horario}", hoursText(c)).replace("{horário}", hoursText(c))
+                .replace("{retorno}", nextOpeningText(c, now));
+        return fill(t, sender, saud);
+    }
+
+    /** Início do expediente mais recente (antes de agora), em ms; 0 se não houver. */
+    static long lastOpeningBefore(Config c, Calendar now) {
+        for (int back = 0; back <= 7; back++) {
+            Calendar d = (Calendar) now.clone();
+            d.add(Calendar.DAY_OF_MONTH, -back);
+            d.set(Calendar.HOUR_OF_DAY, c.startMinute / 60);
+            d.set(Calendar.MINUTE, c.startMinute % 60);
+            d.set(Calendar.SECOND, 0);
+            d.set(Calendar.MILLISECOND, 0);
+            if (dayOn(c, d.get(Calendar.DAY_OF_WEEK) - 1) && !d.after(now)) return d.getTimeInMillis();
+        }
+        return 0;
+    }
+
+    private static final String[] WEEKDAYS = {"no domingo", "na segunda-feira", "na terça-feira",
+            "na quarta-feira", "na quinta-feira", "na sexta-feira", "no sábado"};
+
+    /** "hoje a partir das 09:00", "amanhã a partir das 09:00", "na segunda-feira a partir das 09:00". */
+    public static String nextOpeningText(Config c, Calendar now) {
+        String hour = String.format(Locale.ROOT, "%02d:%02d", c.startMinute / 60, c.startMinute % 60);
+        for (int fwd = 0; fwd <= 7; fwd++) {
+            Calendar d = (Calendar) now.clone();
+            d.add(Calendar.DAY_OF_MONTH, fwd);
+            d.set(Calendar.HOUR_OF_DAY, c.startMinute / 60);
+            d.set(Calendar.MINUTE, c.startMinute % 60);
+            d.set(Calendar.SECOND, 0);
+            if (!dayOn(c, d.get(Calendar.DAY_OF_WEEK) - 1) || !d.after(now)) continue;
+            String when = fwd == 0 ? "hoje" : fwd == 1 ? "amanhã" : WEEKDAYS[d.get(Calendar.DAY_OF_WEEK) - 1];
+            return when + " a partir das " + hour;
+        }
+        return "no próximo dia útil";
+    }
+
+    private static final String[] DAY_SHORT = {"dom", "seg", "ter", "qua", "qui", "sex", "sáb"};
+
+    /** "segunda a sexta, das 09:00 às 18:00" */
+    public static String hoursText(Config c) {
+        String days;
+        if (c.daysMask == 0b0111110) days = "segunda a sexta";
+        else if (c.daysMask == 0b1111110) days = "segunda a sábado";
+        else if (c.daysMask == 0b1111111) days = "todos os dias";
+        else {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 7; i++) {
+                if ((c.daysMask & (1 << i)) != 0) {
+                    if (sb.length() > 0) sb.append(", ");
+                    sb.append(DAY_SHORT[i]);
+                }
+            }
+            days = sb.toString();
+        }
+        return days + ", das " + String.format(Locale.ROOT, "%02d:%02d", c.startMinute / 60, c.startMinute % 60)
+                + " às " + String.format(Locale.ROOT, "%02d:%02d", c.endMinute / 60, c.endMinute % 60);
     }
 
     // ---------- Horário ----------

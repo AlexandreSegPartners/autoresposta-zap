@@ -47,7 +47,9 @@ public class MainActivity extends Activity {
 
     private CheckBox menuCheck;
     private EditText menuHeader, listHeaderEdit, menuRestart, moreHelpEdit;
-    private CheckBox fallbackCheck;
+    private CheckBox fallbackCheck, contactNumberCheck;
+    private RadioButton modeAway;
+    private EditText awayEdit;
     private EditText fallbackTextEdit, fallbackDeptEdit;
     private LinearLayout deptBox;
 
@@ -194,6 +196,10 @@ public class MainActivity extends Activity {
         fallbackDeptEdit = edit(cfg.fallbackDept, false);
         card.addView(fallbackDeptEdit);
 
+        contactNumberCheck = check("Mostrar o número do atendente (+55 11 98765-4321) em vez do link wa.me",
+                cfg.contactAsNumber);
+        card.addView(contactNumberCheck);
+
         card.addView(hint("Pergunta enviada quando o cliente volta a falar depois da saudação final. "
                 + "Use {nome} e {saudacao}:"));
         moreHelpEdit = edit(cfg.moreHelpReply, true);
@@ -269,7 +275,7 @@ public class MainActivity extends Activity {
         box.addView(phone);
         box.addView(att);
         box.addView(rep);
-        TextView tip = hint("O link para o WhatsApp do atendente é colocado no fim da resposta. "
+        TextView tip = hint("O link curto para o WhatsApp do atendente (wa.me/55...) é colocado no fim da resposta. "
                 + "Se quiser em outro lugar do texto, use {link}. Também pode usar {nome}, {setor} e {atendente}.");
         box.addView(tip);
 
@@ -368,17 +374,26 @@ public class MainActivity extends Activity {
     }
 
     private void buildSchedule(LinearLayout root) {
-        LinearLayout card = card(root, "Horário de funcionamento");
-        scheduleCheck = check("Usar horário de funcionamento", cfg.scheduleEnabled);
+        LinearLayout card = card(root, "Horário comercial");
+        scheduleCheck = check("Usar horário comercial", cfg.scheduleEnabled);
         card.addView(scheduleCheck);
 
         RadioGroup mode = new RadioGroup(this);
-        modeOutside = radio("Responder só FORA do horário (ausência)");
-        modeInside = radio("Responder só DENTRO do horário");
-        mode.addView(modeOutside);
+        modeAway = radio("Fora do horário: enviar a mensagem de ausência");
+        modeInside = radio("Fora do horário: não responder nada");
+        modeOutside = radio("Responder só FORA do horário");
+        mode.addView(modeAway);
         mode.addView(modeInside);
-        (cfg.scheduleMode == Config.SCHEDULE_INSIDE ? modeInside : modeOutside).setChecked(true);
+        mode.addView(modeOutside);
+        (cfg.scheduleMode == Config.SCHEDULE_INSIDE ? modeInside
+                : cfg.scheduleMode == Config.SCHEDULE_OUTSIDE ? modeOutside : modeAway).setChecked(true);
         card.addView(mode);
+
+        card.addView(hint("Mensagem de ausência (enviada uma vez por cliente em cada período fora do horário). "
+                + "Use {nome}, {saudacao}, {horario} (ex.: segunda a sexta, das 09:00 às 18:00) e {retorno} "
+                + "(ex.: amanhã a partir das 09:00 / na segunda-feira a partir das 09:00):"));
+        awayEdit = edit(cfg.awayMessage, true);
+        card.addView(awayEdit);
 
         LinearLayout times = row();
         startBtn = button("", v -> pickTime(true));
@@ -634,7 +649,10 @@ public class MainActivity extends Activity {
         cfg.defaultEnabled = defaultCheck.isChecked();
         cfg.defaultMessage = defaultMsg.getText().toString();
         cfg.scheduleEnabled = scheduleCheck.isChecked();
-        cfg.scheduleMode = modeInside.isChecked() ? Config.SCHEDULE_INSIDE : Config.SCHEDULE_OUTSIDE;
+        cfg.scheduleMode = modeInside.isChecked() ? Config.SCHEDULE_INSIDE
+                : modeOutside.isChecked() ? Config.SCHEDULE_OUTSIDE : Config.SCHEDULE_AWAY;
+        cfg.awayMessage = awayEdit.getText().toString();
+        cfg.contactAsNumber = contactNumberCheck.isChecked();
         int mask = 0;
         for (int i = 0; i < 7; i++) if (dayChecks[i].isChecked()) mask |= (1 << i);
         cfg.daysMask = mask;

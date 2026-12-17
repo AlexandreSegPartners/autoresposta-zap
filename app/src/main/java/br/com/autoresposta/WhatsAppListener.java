@@ -182,9 +182,11 @@ public class WhatsAppListener extends NotificationListenerService {
 
     /** Reconhece qualquer resposta do app, seja qual for o nome colocado no lugar de {nome}. */
     private static boolean isOneOfOurReplies(Config cfg, String text) {
+        ReplyEngine.contactAsNumber = cfg.contactAsNumber;
         String t = ReplyEngine.normalize(text);
         if (matchesTemplate(cfg.defaultMessage, t)) return true;
         if (matchesTemplate(cfg.greetingReply, t)) return true;
+        if (matchesTemplate(cfg.awayMessage, t)) return true;
         if (matchesTemplate(cfg.thanksReply, t)) return true;
         if (!cfg.departments.isEmpty()) {
             if (matchesTemplate(cfg.menuHeader, t)) return true;
@@ -205,7 +207,7 @@ public class WhatsAppListener extends NotificationListenerService {
     static boolean matchesTemplate(String template, String text) {
         if (template == null || template.trim().isEmpty() || text == null) return false;
         // Compara sem espaços e pontuação, com {nome} valendo qualquer nome (ou nenhum)
-        String[] parts = ReplyEngine.normalize(template).split("\\{(nome|saudacao)\\}", -1);
+        String[] parts = ReplyEngine.normalize(template).split("\\{(nome|saudacao|horario|retorno|link)\\}", -1);
         StringBuilder rx = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) rx.append(".*");
