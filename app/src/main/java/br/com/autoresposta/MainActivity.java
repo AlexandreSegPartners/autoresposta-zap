@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     private CheckBox fallbackCheck, contactNumberCheck;
     private RadioButton modeAway;
     private EditText awayEdit;
-    private EditText fallbackTextEdit, fallbackDeptEdit;
+    private EditText fallbackTextEdit, fallbackDeptEdit, clarifyEdit;
     private LinearLayout deptBox;
 
     private CheckBox courtesyCheck;
@@ -248,7 +248,11 @@ public class MainActivity extends Activity {
         card.addView(button("+ Adicionar departamento", v -> editDept(-1)));
         refreshDepts();
 
-        card.addView(hint("Quando o app não tiver a resposta (pergunta que não cita setor nem palavra-chave):"));
+        card.addView(hint("Quando o app não entender a resposta (\"não entendi\", \"certo\", pergunta que não "
+                + "cita setor), ele primeiro pergunta (use {nome}):"));
+        clarifyEdit = edit(cfg.clarifyText, true);
+        card.addView(clarifyEdit);
+        card.addView(hint("Se mesmo assim a resposta não indicar um setor:"));
         fallbackCheck = check("Passar o contato de um setor", cfg.fallbackEnabled);
         card.addView(fallbackCheck);
         fallbackTextEdit = edit(cfg.fallbackText, true);
@@ -701,6 +705,7 @@ public class MainActivity extends Activity {
         cfg.listHeader = listHeaderEdit.getText().toString();
         cfg.fallbackEnabled = fallbackCheck.isChecked();
         cfg.fallbackText = fallbackTextEdit.getText().toString();
+        cfg.clarifyText = clarifyEdit.getText().toString();
         cfg.fallbackDept = fallbackDeptEdit.getText().toString().trim();
         cfg.moreHelpReply = moreHelpEdit.getText().toString();
         try {

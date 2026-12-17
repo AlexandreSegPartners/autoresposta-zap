@@ -55,6 +55,7 @@ public class Config {
         public static final int CLOSED = 3;    // recebeu o agradecimento final
         public static final int MORE_HELP = 4; // perguntou "precisa de algo mais?"
         public static final int ASKED = 5;     // perguntou "como posso te ajudar?" (sem lista)
+        public static final int CLARIFY = 6;   // não entendeu e perguntou o tipo de atendimento
 
         public int stage = NONE;
         public long at = 0;       // última mensagem recebida desse contato
@@ -92,8 +93,12 @@ public class Config {
 
     // ---------- Quando o app não tem a resposta ----------
     public boolean fallbackEnabled = true;
-    public String fallbackText = "Nesse caso, vou te passar o telefone da área administrativa para que possa "
-            + "verificar se é possível.";
+    public static final String OLD_FALLBACK = "Nesse caso, vou te passar o telefone da área administrativa "
+            + "para que possa verificar se é possível.";
+    public String fallbackText = "Certo, nesse caso, vou te passar o telefone da área administrativa para que "
+            + "possa verificar se é possível atender a sua solicitação.";
+    public String clarifyText = "Desculpa, {nome}, não consegui entender a sua solicitação. Pode informar para "
+            + "qual tipo de atendimento está entrando em contato?";
     public String fallbackDept = "Administrativo"; // setor cujo atendente recebe esses casos
     public boolean contactAsNumber = false; // mostrar o número formatado em vez do link wa.me
 
@@ -146,7 +151,9 @@ public class Config {
                 .replace(" Escolha o departamento:", "").replace("Escolha o departamento:", "").trim();
         cfg.listHeader = sp.getString("listHeader", cfg.listHeader);
         cfg.fallbackEnabled = sp.getBoolean("fallbackEnabled", cfg.fallbackEnabled);
-        cfg.fallbackText = sp.getString("fallbackText", cfg.fallbackText);
+        String fb = sp.getString("fallbackText", cfg.fallbackText);
+        cfg.fallbackText = fb.equals(OLD_FALLBACK) ? cfg.fallbackText : fb; // atualiza o texto antigo padrão
+        cfg.clarifyText = sp.getString("clarifyText", cfg.clarifyText);
         cfg.fallbackDept = sp.getString("fallbackDept", cfg.fallbackDept);
         if (sp.contains("menuRestartMinutes")) {
             cfg.menuRestartMinutes = sp.getInt("menuRestartMinutes", cfg.menuRestartMinutes);
@@ -234,6 +241,7 @@ public class Config {
                 .putString("listHeader", listHeader)
                 .putBoolean("fallbackEnabled", fallbackEnabled)
                 .putString("fallbackText", fallbackText)
+                .putString("clarifyText", clarifyText)
                 .putString("fallbackDept", fallbackDept)
                 .putInt("menuRestartMinutes", menuRestartMinutes)
                 .putString("moreHelpReply", moreHelpReply)

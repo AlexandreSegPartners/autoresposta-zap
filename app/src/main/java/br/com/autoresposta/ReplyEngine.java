@@ -34,7 +34,7 @@ public final class ReplyEngine {
         return new Decision(null, reason, false);
     }
 
-    public static final int MAX_INVALID = 3;
+    public static final int MAX_INVALID = 2;
     public static final String INVALID_PREFIX = "Não entendi. Responda com o número ou o nome do setor:";
 
     /**
@@ -124,11 +124,11 @@ public final class ReplyEngine {
                 if (greetingOnly) return new Decision(null, "Só um cumprimento: aguardando a escolha do setor", false, st);
                 st.invalid++;
                 if (st.invalid >= MAX_INVALID) {
-                    // desiste de repetir a lista: passa o contato da área administrativa
-                    return fallback(c, sender, saud, nowMs, st, "Resposta fora das opções ("
-                            + MAX_INVALID + "ª vez)");
+                    // de novo sem setor: passa o contato da área administrativa
+                    return fallback(c, sender, saud, nowMs, st, "Resposta sem setor (2ª vez)");
                 }
-                return new Decision(invalidMessage(c), "Opção inválida: lista repetida", false, st);
+                return new Decision(invalidMessage(c, sender, saud), "Resposta sem setor: pediu para explicar",
+                        false, st);
             }
 
             case Config.FlowState.MORE_HELP:
@@ -144,10 +144,23 @@ public final class ReplyEngine {
                     st.stage = Config.FlowState.MORE_HELP;
                     return new Decision(fill(c.moreHelpReply, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
                 }
-                // Respondeu ao "precisa de algo mais?" com uma pergunta
+                // Respondeu ao "precisa de algo mais?" com algo que não cita setor
                 Decision k = keywordOrQuiet(c, sender, text, st, null);
                 if (k.reply != null) return k;
-                return fallback(c, sender, saud, nowMs, st, "Pergunta sem resposta");
+                return clarify(c, sender, saud, nowMs, st);
+            }
+
+            case Config.FlowState.CLARIFY: { // já perguntou "para qual tipo de atendimento?"
+                if (dept >= 0) return goToDepartment(c, dept, sender, st);
+                if (wantsList) return showList(c, sender, saud, st);
+                if (thanks) return courtesy(c.thanksReply, "Agradecimento", sender, saud, nowMs, st);
+                Decision k = keywordOrQuiet(c, sender, text, st, null);
+                if (k.reply != null) {
+                    st.stage = Config.FlowState.DONE;
+                    return k;
+                }
+                // Mesmo assim sem informação do setor: contato da área administrativa
+                return fallback(c, sender, saud, nowMs, st, "Explicação sem setor");
             }
 
             default: { // ASKED (perguntou "como posso ajudar?") ou DONE (já falou com um setor)
@@ -159,12 +172,34 @@ public final class ReplyEngine {
                 if (greetingOnly && st.stage == Config.FlowState.DONE && c.courtesyEnabled) {
                     return courtesy(c.greetingReply, "Cumprimento", sender, saud, nowMs, st);
                 }
-                if (greetingOnly || isClosingOnly(text)) {
-                    return new Decision(null, "Só cumprimento/despedida", false, st);
+                if (greetingOnly) {
+                    return new Decision(null, "Só um cumprimento", false, st);
                 }
-                return fallback(c, sender, saud, nowMs, st, "Pergunta sem resposta");
+                if (st.stage == Config.FlowState.DONE && isClosingOnly(text) && !isConfused(text)) {
+                    return new Decision(null, "Cliente já encaminhado: só confirmação/despedida", false, st);
+                }
+                // Resposta que o app não entende ("não entendi", "certo", pergunta solta...)
+                return clarify(c, sender, saud, nowMs, st);
             }
         }
+    }
+
+    /** "Desculpa, {nome}, não consegui entender... para qual tipo de atendimento?" */
+    private static Decision clarify(Config c, String sender, String saud, long nowMs, Config.FlowState st) {
+        if (nowMs - st.fallbackAt < COURTESY_GAP_MS) {
+            return new Decision(null, "Contato da área administrativa já enviado há pouco", false, st);
+        }
+        st.stage = Config.FlowState.CLARIFY;
+        return new Decision(fill(c.clarifyText, sender, saud), "Não entendeu: pediu o tipo de atendimento",
+                false, st);
+    }
+
+    /** "não entendi", "como assim?", "hein?" */
+    public static boolean isConfused(String text) {
+        String t = " " + normalize(text).replaceAll("[^\\p{L} ]", " ").replaceAll("\\s+", " ").trim() + " ";
+        return t.contains(" nao entendi ") || t.contains(" como assim ") || t.contains(" nao sei ")
+                || t.contains(" hein ") || t.contains(" nao compreendi ") || t.contains(" que ")
+                && t.trim().split(" ").length <= 2;
     }
 
     /** "Nesse caso, vou te passar o telefone da área administrativa..." + link do atendente. */
@@ -488,8 +523,9 @@ public final class ReplyEngine {
                 + "\n\nResponda com o número ou o nome do setor.";
     }
 
-    public static String invalidMessage(Config c) {
-        return INVALID_PREFIX + "\n\n" + optionsList(c);
+    public static String invalidMessage(Config c, String sender, String saud) {
+        return fill(c.clarifyText, sender, saud) + "\n\n" + optionsList(c)
+                + "\n\nResponda com o número ou o nome do setor.";
     }
 
     public static String departmentMessage(Config.Department d, String sender) {
