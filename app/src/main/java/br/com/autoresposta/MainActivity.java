@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
 
     private CheckBox menuCheck;
     private EditText menuHeader, listHeaderEdit, menuRestart, moreHelpEdit;
+    private CheckBox fallbackCheck;
+    private EditText fallbackTextEdit, fallbackDeptEdit;
     private LinearLayout deptBox;
 
     private CheckBox courtesyCheck;
@@ -159,8 +161,8 @@ public class MainActivity extends Activity {
         LinearLayout card = card(root, "Menu de atendimento");
         card.addView(hint("Na primeira mensagem, o cliente recebe só a abertura (sem a lista). Se ele citar um "
                 + "setor (\"boleto\", \"sinistro\"...), recebe direto o contato do setor. Se pedir um departamento "
-                + "sem dizer qual (\"sim\", \"setor\", \"atendente\"), recebe a lista numerada. Outras perguntas "
-                + "ficam para o atendente. Aceita sem acento, plural, abreviação e pequenos erros de digitação. "
+                + "sem dizer qual (\"sim\", \"setor\", \"atendente\"), recebe a lista numerada. Se o app não "
+                + "tiver a resposta, passa o contato do setor configurado abaixo. Aceita sem acento, plural, abreviação e pequenos erros de digitação. "
                 + "Com o menu ligado, a mensagem padrão não é usada."));
         menuCheck = check("Usar menu de atendimento", cfg.menuEnabled);
         card.addView(menuCheck);
@@ -181,6 +183,16 @@ public class MainActivity extends Activity {
         card.addView(deptBox);
         card.addView(button("+ Adicionar departamento", v -> editDept(-1)));
         refreshDepts();
+
+        card.addView(hint("Quando o app não tiver a resposta (pergunta que não cita setor nem palavra-chave):"));
+        fallbackCheck = check("Passar o contato de um setor", cfg.fallbackEnabled);
+        card.addView(fallbackCheck);
+        fallbackTextEdit = edit(cfg.fallbackText, true);
+        card.addView(fallbackTextEdit);
+        card.addView(hint("Setor cujo atendente recebe esses casos (nome igual ao da lista acima). "
+                + "O link do WhatsApp dele vai logo abaixo da mensagem:"));
+        fallbackDeptEdit = edit(cfg.fallbackDept, false);
+        card.addView(fallbackDeptEdit);
 
         card.addView(hint("Pergunta enviada quando o cliente volta a falar depois da saudação final. "
                 + "Use {nome} e {saudacao}:"));
@@ -216,6 +228,14 @@ public class MainActivity extends Activity {
                 al.setTextColor(TEXTO_APOIO);
                 item.addView(al);
             }
+            TextView ph = new TextView(this);
+            boolean hasLink = ReplyEngine.waLink(d.phone, d.name) != null;
+            ph.setText(hasLink
+                    ? "📱 " + d.phone + (d.attendant.isEmpty() ? "" : " (" + d.attendant + ")")
+                    : "⚠️ Falta o WhatsApp do atendente");
+            ph.setTextSize(13);
+            ph.setTextColor(hasLink ? TEXTO_APOIO : Color.parseColor("#B3261E"));
+            item.addView(ph);
             TextView rep = new TextView(this);
             rep.setText("↳ " + d.reply);
             rep.setTextSize(14);
@@ -239,9 +259,19 @@ public class MainActivity extends Activity {
         EditText alt = edit(d.aliases, false);
         alt.setHint("Outras palavras que escolhem o setor (opcional, separe por vírgula)");
         alt.setInputType(InputType.TYPE_CLASS_TEXT);
+        EditText phone = edit(d.phone, false);
+        phone.setHint("WhatsApp do atendente com DDD (ex.: 11 98765-4321)");
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditText att = edit(d.attendant, false);
+        att.setHint("Nome do atendente (opcional)");
         box.addView(name);
         box.addView(alt);
+        box.addView(phone);
+        box.addView(att);
         box.addView(rep);
+        TextView tip = hint("O link para o WhatsApp do atendente é colocado no fim da resposta. "
+                + "Se quiser em outro lugar do texto, use {link}. Também pode usar {nome}, {setor} e {atendente}.");
+        box.addView(tip);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(isNew ? "Novo departamento" : "Editar departamento")
@@ -254,13 +284,21 @@ public class MainActivity extends Activity {
                         return;
                     }
                     String a = alt.getText().toString().trim();
-                    if (isNew) {
-                        cfg.departments.add(new Config.Department(n, r, a));
-                    } else {
-                        d.name = n;
-                        d.reply = r;
-                        d.aliases = a;
+                    String ph = phone.getText().toString().trim();
+                    if (!ph.isEmpty() && ReplyEngine.waLink(ph, n) == null) {
+                        Toast.makeText(this, "Confira o número: use DDD + número, ex.: 11 98765-4321",
+                                Toast.LENGTH_LONG).show();
                     }
+                    Config.Department target = d;
+                    if (isNew) {
+                        target = new Config.Department(n, r, a);
+                        cfg.departments.add(target);
+                    }
+                    target.name = n;
+                    target.reply = r;
+                    target.aliases = a;
+                    target.phone = ph;
+                    target.attendant = att.getText().toString().trim();
                     readForm();
                     cfg.save(this);
                     refreshDepts();
@@ -584,6 +622,9 @@ public class MainActivity extends Activity {
         cfg.thanksReply = thanksEdit.getText().toString();
         cfg.menuHeader = menuHeader.getText().toString();
         cfg.listHeader = listHeaderEdit.getText().toString();
+        cfg.fallbackEnabled = fallbackCheck.isChecked();
+        cfg.fallbackText = fallbackTextEdit.getText().toString();
+        cfg.fallbackDept = fallbackDeptEdit.getText().toString().trim();
         cfg.moreHelpReply = moreHelpEdit.getText().toString();
         try {
             cfg.menuRestartMinutes = Math.max(0, Integer.parseInt(menuRestart.getText().toString().trim()));

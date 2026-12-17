@@ -121,9 +121,9 @@ public final class ReplyEngine {
                 if (greetingOnly) return new Decision(null, "Só um cumprimento: aguardando a escolha do setor", false, st);
                 st.invalid++;
                 if (st.invalid >= MAX_INVALID) {
-                    st.stage = Config.FlowState.ASKED; // desiste de insistir para não virar spam
-                    return new Decision(null, "Resposta fora das opções (" + MAX_INVALID
-                            + "ª vez): o app parou de repetir a lista", false, st);
+                    // desiste de repetir a lista: passa o contato da área administrativa
+                    return fallback(c, sender, saud, nowMs, st, "Resposta fora das opções ("
+                            + MAX_INVALID + "ª vez)");
                 }
                 return new Decision(invalidMessage(c), "Opção inválida: lista repetida", false, st);
             }
@@ -141,9 +141,10 @@ public final class ReplyEngine {
                     st.stage = Config.FlowState.MORE_HELP;
                     return new Decision(fill(c.moreHelpReply, sender, saud), "Voltou a falar: precisa de algo mais?", false, st);
                 }
-                // Respondeu ao "precisa de algo mais?" com uma pergunta: deixa para o atendente
-                st.stage = Config.FlowState.ASKED;
-                return keywordOrQuiet(c, sender, text, st, "Pergunta nova: aguardando o atendente");
+                // Respondeu ao "precisa de algo mais?" com uma pergunta
+                Decision k = keywordOrQuiet(c, sender, text, st, null);
+                if (k.reply != null) return k;
+                return fallback(c, sender, saud, nowMs, st, "Pergunta sem resposta");
             }
 
             default: { // ASKED (perguntou "como posso ajudar?") ou DONE (já falou com um setor)
@@ -155,11 +156,72 @@ public final class ReplyEngine {
                 if (greetingOnly && st.stage == Config.FlowState.DONE && c.courtesyEnabled) {
                     return courtesy(c.greetingReply, "Cumprimento", sender, saud, nowMs, st);
                 }
-                return new Decision(null, st.stage == Config.FlowState.ASKED
-                        ? "Não citou um setor: aguardando o atendente"
-                        : "Cliente já foi encaminhado; nenhuma palavra-chave encontrada", false, st);
+                if (greetingOnly || isClosingOnly(text)) {
+                    return new Decision(null, "Só cumprimento/despedida", false, st);
+                }
+                return fallback(c, sender, saud, nowMs, st, "Pergunta sem resposta");
             }
         }
+    }
+
+    /** "Nesse caso, vou te passar o telefone da área administrativa..." + link do atendente. */
+    private static Decision fallback(Config c, String sender, String saud, long nowMs,
+                                     Config.FlowState st, String why) {
+        if (!c.fallbackEnabled) {
+            return new Decision(null, why + ": aguardando o atendente", false, st);
+        }
+        if (nowMs - st.fallbackAt < COURTESY_GAP_MS) {
+            return new Decision(null, why + ": contato da área já enviado há pouco", false, st);
+        }
+        st.fallbackAt = nowMs;
+        st.stage = Config.FlowState.DONE;
+        st.invalid = 0;
+        return new Decision(fallbackMessage(c, sender, saud), why + ": enviado o contato de " + c.fallbackDept,
+                false, st);
+    }
+
+    public static String fallbackMessage(Config c, String sender, String saud) {
+        String msg = fill(c.fallbackText, sender, saud);
+        Config.Department d = findDepartment(c, c.fallbackDept);
+        if (d != null) {
+            String contact = contactLine(d);
+            if (!contact.isEmpty()) msg += "\n\n" + contact;
+        }
+        return msg;
+    }
+
+    public static Config.Department findDepartment(Config c, String name) {
+        String n = normalize(name);
+        for (Config.Department d : c.departments) {
+            if (normalize(d.name).equals(n)) return d;
+        }
+        return null;
+    }
+
+    /** "👉 Fale com Ana: https://wa.me/55..." (ou o número, se não der para montar o link). */
+    public static String contactLine(Config.Department d) {
+        String link = waLink(d.phone, d.name);
+        String who = d.attendant == null || d.attendant.trim().isEmpty()
+                ? "Fale com o atendente" : "Fale com " + d.attendant.trim();
+        if (link != null) return "👉 " + who + ": " + link;
+        if (d.phone != null && !d.phone.trim().isEmpty()) return "👉 " + who + ": " + d.phone.trim();
+        return "";
+    }
+
+    /** Link que abre o WhatsApp do atendente, com uma mensagem inicial já escrita. */
+    public static String waLink(String phone, String deptName) {
+        if (phone == null) return null;
+        String digits = phone.replaceAll("\\D", "");
+        if (digits.startsWith("0")) digits = digits.replaceFirst("^0+", "");
+        if (digits.length() == 10 || digits.length() == 11) digits = "55" + digits; // DDD + número
+        if (digits.length() < 12 || digits.length() > 13) return null;
+        String text = "Olá! Vim pelo atendimento automático. Setor: " + deptName;
+        try {
+            text = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return "https://wa.me/" + digits;
+        }
+        return "https://wa.me/" + digits + "?text=" + text;
     }
 
     private static Decision goToDepartment(Config c, int idx, String sender, Config.FlowState st) {
@@ -416,7 +478,22 @@ public final class ReplyEngine {
     }
 
     public static String departmentMessage(Config.Department d, String sender) {
-        return fill(d.reply.replace("{setor}", d.name), sender);
+        String att = d.attendant == null ? "" : d.attendant.trim();
+        String msg = fill(d.reply.replace("{setor}", d.name).replace("{atendente}", att), sender);
+        String contact = contactLine(d);
+        if (msg.contains("{link}")) {
+            String link = waLink(d.phone, d.name);
+            return msg.replace("{link}", link != null ? link : (d.phone == null ? "" : d.phone.trim()));
+        }
+        if (contact.isEmpty()) {
+            // Sem número cadastrado: não fala em "link abaixo"
+            if (Config.DEFAULT_DEPT_REPLY.equals(d.reply)) {
+                return fill("Certo, {nome}! Vou te encaminhar para o setor de " + d.name
+                        + ". Em breve um atendente vai falar com você.", sender);
+            }
+            return msg.replace("{link}", "");
+        }
+        return msg + "\n\n" + contact;
     }
 
     // ---------- Horário ----------

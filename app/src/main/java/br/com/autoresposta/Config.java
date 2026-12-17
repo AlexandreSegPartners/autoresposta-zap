@@ -36,6 +36,8 @@ public class Config {
         public String name;
         public String reply;   // pode usar {nome} e {setor}
         public String aliases; // outras palavras que escolhem este setor, separadas por vírgula
+        public String phone = "";     // WhatsApp do atendente (com DDD) -> vira link clicável
+        public String attendant = ""; // nome do atendente (opcional)
 
         public Department(String name, String reply, String aliases) {
             this.name = name;
@@ -57,6 +59,7 @@ public class Config {
         public long at = 0;       // última mensagem recebida desse contato
         public int invalid = 0;   // respostas fora das opções seguidas
         public long courtesyAt = 0; // última resposta de cortesia (bom dia / obrigado)
+        public long fallbackAt = 0; // última vez que mandou "vou te passar o telefone da área..."
 
         public FlowState copy() {
             FlowState f = new FlowState();
@@ -64,6 +67,7 @@ public class Config {
             f.at = at;
             f.invalid = invalid;
             f.courtesyAt = courtesyAt;
+            f.fallbackAt = fallbackAt;
             return f;
         }
     }
@@ -82,6 +86,15 @@ public class Config {
     public List<Department> departments = new ArrayList<>();
     public int menuRestartMinutes = 60; // 0 = nunca recomeça sozinho
     public String moreHelpReply = "Precisa de algo mais, {nome}?";
+
+    // ---------- Quando o app não tem a resposta ----------
+    public boolean fallbackEnabled = true;
+    public String fallbackText = "Nesse caso, vou te passar o telefone da área administrativa para que possa "
+            + "verificar se é possível.";
+    public String fallbackDept = "Administrativo"; // setor cujo atendente recebe esses casos
+
+    public static final String DEFAULT_DEPT_REPLY =
+            "Certo, {nome}! Para falar com o setor de {setor}, toque no link abaixo e fale direto com o atendente:";
 
     public boolean defaultEnabled = true;
     public String defaultMessage = "Olá, {nome}! Recebi sua mensagem e responderei assim que possível.";
@@ -124,6 +137,9 @@ public class Config {
         cfg.menuHeader = sp.getString("menuHeader", cfg.menuHeader)
                 .replace(" Escolha o departamento:", "").replace("Escolha o departamento:", "").trim();
         cfg.listHeader = sp.getString("listHeader", cfg.listHeader);
+        cfg.fallbackEnabled = sp.getBoolean("fallbackEnabled", cfg.fallbackEnabled);
+        cfg.fallbackText = sp.getString("fallbackText", cfg.fallbackText);
+        cfg.fallbackDept = sp.getString("fallbackDept", cfg.fallbackDept);
         if (sp.contains("menuRestartMinutes")) {
             cfg.menuRestartMinutes = sp.getInt("menuRestartMinutes", cfg.menuRestartMinutes);
         } else if (sp.contains("menuRestartHours")) {
@@ -140,16 +156,19 @@ public class Config {
                     {"Sinistros", "acidente, batida, roubo, furto, guincho, assistência"},
                     {"Administrativo", "adm, administração"}};
             for (String[] d : defs) {
-                cfg.departments.add(new Department(d[0],
-                        "Certo, {nome}! Para falar com o setor de {setor}, chame pelo WhatsApp: "
-                                + "(11) 9XXXX-XXXX (troque pelo número do setor).", d[1]));
+                cfg.departments.add(new Department(d[0], DEFAULT_DEPT_REPLY, d[1]));
             }
         } else {
             try {
                 JSONArray arr = new JSONArray(deps);
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.getJSONObject(i);
-                    cfg.departments.add(new Department(o.optString("n"), o.optString("r"), o.optString("a")));
+                    String r = o.optString("r");
+                    if (r.contains("9XXXX-XXXX")) r = DEFAULT_DEPT_REPLY; // texto de exemplo da versão antiga
+                    Department d = new Department(o.optString("n"), r, o.optString("a"));
+                    d.phone = o.optString("p");
+                    d.attendant = o.optString("t");
+                    cfg.departments.add(d);
                 }
             } catch (Exception ignored) {
             }
@@ -192,6 +211,8 @@ public class Config {
                 o.put("n", d.name);
                 o.put("r", d.reply);
                 o.put("a", d.aliases);
+                o.put("p", d.phone);
+                o.put("t", d.attendant);
                 deps.put(o);
             }
         } catch (Exception ignored) {
@@ -203,6 +224,9 @@ public class Config {
                 .putBoolean("menuEnabled", menuEnabled)
                 .putString("menuHeader", menuHeader)
                 .putString("listHeader", listHeader)
+                .putBoolean("fallbackEnabled", fallbackEnabled)
+                .putString("fallbackText", fallbackText)
+                .putString("fallbackDept", fallbackDept)
                 .putInt("menuRestartMinutes", menuRestartMinutes)
                 .putString("moreHelpReply", moreHelpReply)
                 .putString("departments", deps.toString())
@@ -247,6 +271,7 @@ public class Config {
             f.at = Long.parseLong(p[1]);
             f.invalid = Integer.parseInt(p[2]);
             if (p.length > 3) f.courtesyAt = Long.parseLong(p[3]);
+            if (p.length > 4) f.fallbackAt = Long.parseLong(p[4]);
         } catch (Exception ignored) {
         }
         return f;
@@ -254,7 +279,7 @@ public class Config {
 
     public static void setFlow(Context c, String key, FlowState f) {
         c.getSharedPreferences("flow", Context.MODE_PRIVATE).edit()
-                .putString(ReplyEngine.normalize(key), f.stage + "|" + f.at + "|" + f.invalid + "|" + f.courtesyAt)
+                .putString(ReplyEngine.normalize(key), f.stage + "|" + f.at + "|" + f.invalid + "|" + f.courtesyAt + "|" + f.fallbackAt)
                 .apply();
     }
 
