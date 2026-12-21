@@ -549,6 +549,7 @@ public class MainActivity extends Activity {
 
     private void buildLog(LinearLayout root) {
         LinearLayout card = card(root, "Histórico de respostas");
+        card.addView(hint("✅ respostas enviadas  ·  ⏸️ mensagens em que o app decidiu não responder, com o motivo."));
         logText = new TextView(this);
         logText.setTextSize(14);
         card.addView(logText);

@@ -28,6 +28,9 @@ public class WhatsAppListener extends NotificationListenerService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** Última mensagem já tratada por contato, para não responder duas vezes à mesma notificação. */
     private final Map<String, String> lastHandled = new HashMap<>();
+    private final Map<String, Long> lastHandledAt = new HashMap<>();
+    /** Mesmo texto do mesmo contato dentro deste tempo = notificação repetida, não mensagem nova. */
+    private static final long DUPLICATE_WINDOW_MS = 3 * 60_000L;
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -84,15 +87,22 @@ public class WhatsAppListener extends NotificationListenerService {
         // Evita responder de novo quando o WhatsApp atualiza a mesma notificação
         String key = ReplyEngine.normalize(contact);
         String handled = lastHandled.get(key);
-        if (text.equals(handled)) return;
+        Long handledAt = lastHandledAt.get(key);
+        long nowMs = System.currentTimeMillis();
+        if (text.equals(handled) && handledAt != null && nowMs - handledAt < DUPLICATE_WINDOW_MS) return;
         lastHandled.put(key, text);
+        lastHandledAt.put(key, nowMs);
 
         Calendar now = Calendar.getInstance();
         long lastReplyAt = Config.getLastReply(this, contact);
         Config.FlowState flow = Config.getFlow(this, contact);
         ReplyEngine.Decision d = ReplyEngine.decide(cfg, contact, text, isGroup, now, lastReplyAt, flow);
         if (d.newState != null) Config.setFlow(this, contact, d.newState);
-        if (d.reply == null) return;
+        if (d.reply == null) {
+            // Registra no histórico por que não respondeu (ajuda a entender se "parou")
+            Config.addLog(this, "⏸️ " + contact + ": “" + shorten(text) + "” → não respondeu: " + d.reason);
+            return;
+        }
 
         final String reply = d.reply;
         final String who = contact;
@@ -103,9 +113,9 @@ public class WhatsAppListener extends NotificationListenerService {
             rememberSent(reply);
             if (send(action, reply)) {
                 if (isDefault) Config.setLastReply(this, who, System.currentTimeMillis());
-                Config.addLog(this, who + ": “" + shorten(received) + "” → " + reason);
+                Config.addLog(this, "✅ " + who + ": “" + shorten(received) + "” → " + reason);
             } else {
-                Config.addLog(this, who + ": falha ao enviar (abra o WhatsApp e tente de novo)");
+                Config.addLog(this, "❌ " + who + ": falha ao enviar (abra o WhatsApp e tente de novo)");
             }
         }, REPLY_DELAY_MS);
     }
