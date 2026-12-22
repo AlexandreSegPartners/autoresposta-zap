@@ -64,6 +64,7 @@ public class WhatsAppListener extends NotificationListenerService {
                 || title.contains(" @ ");
 
         // Formato moderno (MessagingStyle): pega a última mensagem e quem enviou
+        boolean fromCustomer = false; // o WhatsApp informou quem mandou e não foi você
         Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
         if (msgs != null && msgs.length > 0 && msgs[msgs.length - 1] instanceof Bundle) {
             Bundle last = (Bundle) msgs[msgs.length - 1];
@@ -75,6 +76,7 @@ public class WhatsAppListener extends NotificationListenerService {
                 if (last.getParcelable("sender_person") == null) return;
             }
             if (sender != null && isSelf(sender.toString(), selfName)) return;
+            if (sender != null) fromCustomer = true;
         }
 
         String contact = isGroup && convTitle != null ? convTitle.toString() : cleanTitle(title);
@@ -82,7 +84,8 @@ public class WhatsAppListener extends NotificationListenerService {
         if (looksLikeSummary(text)) return;
         if (isSelf(contact, selfName)) return;
         if (wasSentRecently(text)) return;
-        if (isOneOfOurReplies(cfg, text)) return;
+        // Comparação com os nossos textos só quando o WhatsApp não disse quem mandou
+        if (!fromCustomer && isOneOfOurReplies(cfg, text)) return;
 
         // Evita responder de novo quando o WhatsApp atualiza a mesma notificação
         String key = ReplyEngine.normalize(contact);
@@ -196,6 +199,7 @@ public class WhatsAppListener extends NotificationListenerService {
         String t = ReplyEngine.normalize(text);
         if (matchesTemplate(cfg.defaultMessage, t)) return true;
         if (matchesTemplate(cfg.greetingReply, t)) return true;
+        if (matchesTemplate(cfg.pendingReply, t)) return true;
         if (matchesTemplate(cfg.awayMessage, t)) return true;
         if (matchesTemplate(cfg.clarifyText, t)) return true;
         if (matchesTemplate(cfg.thanksReply, t)) return true;
@@ -220,10 +224,15 @@ public class WhatsAppListener extends NotificationListenerService {
         // Compara sem espaços e pontuação, com {nome} valendo qualquer nome (ou nenhum)
         String[] parts = ReplyEngine.normalize(template).split("\\{(nome|saudacao|horario|retorno|link)\\}", -1);
         StringBuilder rx = new StringBuilder();
+        int fixed = 0;
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) rx.append(".*");
-            rx.append(java.util.regex.Pattern.quote(strip(parts[i])));
+            String part = strip(parts[i]);
+            fixed += part.length();
+            rx.append(java.util.regex.Pattern.quote(part));
         }
+        // Texto quase todo variável (ex.: "{saudacao}, {nome}!") combinaria com qualquer mensagem: não compara
+        if (fixed < 12) return false;
         return strip(ReplyEngine.normalize(text)).matches(rx.toString());
     }
 

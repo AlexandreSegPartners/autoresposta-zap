@@ -81,7 +81,8 @@ public class MainActivity extends Activity {
     private EditText greetingEdit, thanksEdit;
 
     private CheckBox defaultCheck;
-    private EditText defaultMsg;
+    private EditText defaultMsg, pendingEdit;
+    private CheckBox pendingCheck;
 
     private LinearLayout rulesBox;
 
@@ -425,12 +426,20 @@ public class MainActivity extends Activity {
 
     private void buildDefault(LinearLayout root) {
         LinearLayout card = card(root, "Mensagem padrão");
-        card.addView(hint("Usada só com o menu de atendimento desligado. Enviada quando nenhuma palavra-chave "
-                + "combinar. Use {nome} para o primeiro nome do contato."));
+        card.addView(hint("Usada só com o menu de atendimento desligado. Enviada no primeiro contato do cliente "
+                + "(e de novo depois do intervalo definido em Filtros), quando a mensagem não tiver palavra-chave. "
+                + "Use {nome} e {saudacao} (Bom dia / Boa tarde / Boa noite)."));
         defaultCheck = check("Enviar mensagem padrão", cfg.defaultEnabled);
         card.addView(defaultCheck);
         defaultMsg = edit(cfg.defaultMessage, true);
         card.addView(defaultMsg);
+
+        card.addView(hint("Depois da mensagem padrão, quando o cliente escrever algo sem palavra-chave "
+                + "(no máximo uma vez a cada 10 minutos). Use {nome} e {saudacao}:"));
+        pendingCheck = check("Responder \"vou verificar\"", cfg.pendingEnabled);
+        card.addView(pendingCheck);
+        pendingEdit = edit(cfg.pendingReply, true);
+        card.addView(pendingEdit);
     }
 
     private void buildRules(LinearLayout root) {
@@ -721,6 +730,8 @@ public class MainActivity extends Activity {
         }
         cfg.defaultEnabled = defaultCheck.isChecked();
         cfg.defaultMessage = defaultMsg.getText().toString();
+        cfg.pendingEnabled = pendingCheck.isChecked();
+        cfg.pendingReply = pendingEdit.getText().toString();
         cfg.scheduleEnabled = scheduleCheck.isChecked();
         cfg.scheduleMode = modeInside.isChecked() ? Config.SCHEDULE_INSIDE
                 : modeOutside.isChecked() ? Config.SCHEDULE_OUTSIDE : Config.SCHEDULE_AWAY;

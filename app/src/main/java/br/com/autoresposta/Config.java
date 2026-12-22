@@ -118,6 +118,8 @@ public class Config {
 
     public boolean defaultEnabled = true;
     public String defaultMessage = "Olá, {nome}! Recebi sua mensagem e responderei assim que possível.";
+    public boolean pendingEnabled = true;
+    public String pendingReply = "Vou verificar e já te dou um retorno, {nome}.";
 
     public List<Rule> rules = new ArrayList<>();
 
@@ -142,6 +144,8 @@ public class Config {
         cfg.enabled = sp.getBoolean("enabled", cfg.enabled);
         cfg.defaultEnabled = sp.getBoolean("defaultEnabled", cfg.defaultEnabled);
         cfg.defaultMessage = sp.getString("defaultMessage", cfg.defaultMessage);
+        cfg.pendingEnabled = sp.getBoolean("pendingEnabled", cfg.pendingEnabled);
+        cfg.pendingReply = sp.getString("pendingReply", cfg.pendingReply);
         cfg.scheduleEnabled = sp.getBoolean("scheduleEnabled", cfg.scheduleEnabled);
         cfg.scheduleMode = sp.getInt("scheduleMode", cfg.scheduleMode);
         cfg.awayMessage = sp.getString("awayMessage", cfg.awayMessage);
@@ -278,6 +282,8 @@ public class Config {
                 .putBoolean("enabled", enabled)
                 .putBoolean("defaultEnabled", defaultEnabled)
                 .putString("defaultMessage", defaultMessage)
+                .putBoolean("pendingEnabled", pendingEnabled)
+                .putString("pendingReply", pendingReply)
                 .putBoolean("scheduleEnabled", scheduleEnabled)
                 .putInt("scheduleMode", scheduleMode)
                 .putString("awayMessage", awayMessage)

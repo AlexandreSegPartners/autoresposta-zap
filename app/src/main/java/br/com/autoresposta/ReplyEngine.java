@@ -78,18 +78,28 @@ public final class ReplyEngine {
             }
         }
 
-        // 2) Mensagem padrão (com intervalo para não repetir)
-        if (!c.defaultEnabled || c.defaultMessage == null || c.defaultMessage.trim().isEmpty()) {
-            return no("Nenhuma palavra-chave encontrada e a mensagem padrão está desligada");
+        // 2) Mensagem padrão: primeiro contato (ou depois do intervalo sem repetir)
+        boolean hasDefault = c.defaultEnabled && c.defaultMessage != null && !c.defaultMessage.trim().isEmpty();
+        boolean defaultDue = c.cooldownMinutes <= 0 || lastReplyAt <= 0
+                || now.getTimeInMillis() - lastReplyAt >= c.cooldownMinutes * 60_000L;
+        if (hasDefault && defaultDue) {
+            return new Decision(fill(c.defaultMessage, sender, saud), "Mensagem padrão", true);
         }
-        if (c.cooldownMinutes > 0 && lastReplyAt > 0) {
-            long passed = now.getTimeInMillis() - lastReplyAt;
-            if (passed < c.cooldownMinutes * 60_000L) {
-                return no("Mensagem padrão já enviada a este contato há menos de "
-                        + c.cooldownMinutes + " min");
+
+        // 3) Já recebeu a mensagem padrão e não há palavra-chave: "vou verificar e já te dou um retorno"
+        if (isOnlyGreeting(text) || isClosingOnly(text)) {
+            return no("Só cumprimento/confirmação depois da mensagem padrão");
+        }
+        if (c.pendingEnabled && c.pendingReply != null && !c.pendingReply.trim().isEmpty()) {
+            Config.FlowState st = flow == null ? new Config.FlowState() : flow.copy();
+            if (now.getTimeInMillis() - st.fallbackAt < COURTESY_GAP_MS) {
+                return new Decision(null, "\"Vou verificar\" já enviado há menos de 10 min", false, st);
             }
+            st.fallbackAt = now.getTimeInMillis();
+            return new Decision(fill(c.pendingReply, sender, saud), "Sem palavra-chave: vou verificar", false, st);
         }
-        return new Decision(fill(c.defaultMessage, sender), "Mensagem padrão", true);
+        if (!hasDefault) return no("Nenhuma palavra-chave encontrada e a mensagem padrão está desligada");
+        return no("Mensagem padrão já enviada a este contato há menos de " + c.cooldownMinutes + " min");
     }
 
     // ---------- Menu de atendimento ----------
